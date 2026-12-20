@@ -65,3 +65,75 @@ test('export action produces a JSON backup without changing the source record', 
   expect(payload.records[0].id).toBe('e2e-export-record-001');
   expect(payload.households).toBeInstanceOf(Array);
 });
+
+
+test('preserves GPS provenance, risk review, and APMS-07 draft through startup', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([{
+      id: 'e2e-provenance-001',
+      householdId: 'HH-E2E-PROVENANCE',
+      surveyGroup: 'Khảo sát chung',
+      kind: 'Nhà đã xây dựng',
+      house: 'E2E-PROVENANCE',
+      folder: 'Khảo sát chung',
+      lat: 15.89,
+      lon: 108.23,
+      exif: { lat: 15.891, lon: 108.231 },
+      device: { lat: 15.89, lon: 108.23, accuracy: 8 },
+      coordinateSource: 'DEVICE_GPS',
+      coordinateReviewStatus: 'reviewed',
+      coordinateReviewHistory: [{
+        action: 'DEVICE_GPS',
+        selected_lat: 15.89,
+        selected_lon: 108.23,
+        reviewed_at: '2026-01-02T00:00:00.000Z',
+        exif: { lat: 15.891, lon: 108.231 },
+        device: { lat: 15.89, lon: 108.23, accuracy: 8 }
+      }],
+      created: '2026-01-01T00:00:00.000Z'
+    }]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([{
+      household_id: 'HH-E2E-PROVENANCE',
+      household_code: 'E2E-PROVENANCE',
+      household_name: 'Hộ kiểm thử',
+      status: 'active',
+      identity_status: 'verified',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-02T00:00:00.000Z',
+      risk_review: {
+        flood_exposure: 'observed',
+        access_status: 'restricted',
+        structure_status: 'needs_inspection',
+        data_confidence: 'medium',
+        evidence_note: 'Synthetic regression fixture',
+        supporting_record_ids: ['e2e-provenance-001'],
+        review_status: 'needs_followup',
+        updated_at: '2026-01-02T00:00:00.000Z'
+      },
+      priority_assessment: {
+        scores: {
+          C1: { score: 10, evidence: 'Synthetic' },
+          C2: { score: 20, evidence: 'Synthetic' }
+        },
+        total_score: null,
+        priority_band: null,
+        eligibility: {},
+        status: 'draft',
+        scoring_version: 'APMS-07-v1.0-draft'
+      }
+    }]));
+  });
+  await page.goto('/');
+  const stored = await page.evaluate(() => ({
+    record: JSON.parse(localStorage.getItem('np27_gis_v12') || '[]')[0],
+    household: JSON.parse(localStorage.getItem('np27_gis_v12_households') || '[]')[0]
+  }));
+  expect(stored.record.exif.lat).toBe(15.891);
+  expect(stored.record.device.accuracy).toBe(8);
+  expect(stored.record.coordinateReviewHistory).toHaveLength(1);
+  expect(stored.record.coordinateReviewHistory[0].action).toBe('DEVICE_GPS');
+  expect(stored.household.risk_review.review_status).toBe('needs_followup');
+  expect(stored.household.risk_review.supporting_record_ids).toEqual(['e2e-provenance-001']);
+  expect(stored.household.priority_assessment.status).toBe('draft');
+  expect(stored.household.priority_assessment.scores.C2.score).toBe(20);
+});
