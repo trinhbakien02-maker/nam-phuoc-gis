@@ -15,13 +15,13 @@
 - Reject malformed records/household identities before opening a write transaction.
 - Add `src/storage/migration-preview.js` to read the exact V2.1/V2.2+ localStorage keys and produce a read-only preflight report, including record/household/folder counts, GPS/image counts, approximate thumbnail bytes, duplicate/invalid identity checks, and browser storage quota estimate where supported.
 - Add a portable backup-envelope builder that returns the original records, households and folders without writing or deleting browser data.
-- Add `migration-console.html`, a standalone same-origin read-only console for source metrics, validation status, browser quota estimate, and explicit JSON backup download. The console never automatically migrates data; IndexedDB inspection is an explicit user action.
+- Add `migration-console.html`, a same-origin console for source metrics, validation, JSON backup download, backup-file re-selection and exact content comparison before migration. Migration requires a separate explicit operator confirmation.
 - Add Playwright tests for migration, verification, GPS provenance, thumbnail payload, GIS risk review, APMS-07 draft fields, idempotency, source conflicts, preflight validation and read-only guarantees.
 
 ## Safety properties
 
-- No automatic migration runs when the app starts.
-- No localStorage key is deleted, renamed, or rewritten by this module.
+- No automatic migration runs when the app starts. Migration is only initiated from the console after a valid backup file is reselected, matched against the current source, and explicitly confirmed.
+- No localStorage key is deleted, renamed, or rewritten by this module. The migration console does not clear or rewrite source keys.
 - No cutover or fallback behavior is enabled.
 - EXIF GPS and device GPS remain separate nested values.
 - Household records are keyed by stable IDs; no matching by proximity or names.
@@ -32,7 +32,7 @@
 
 1. Verification now compares canonical full entity content and a compact dual 32-bit fingerprint, including thumbnail data URLs. The fingerprint is for accidental-change detection, not a cryptographic signature. Production migration still needs a cryptographic per-media checksum (for example SHA-256), byte-level media reconciliation, and an operator-readable reconciliation report.
 2. Browser quota handling, quota estimation, transaction-abort recovery, schema upgrade tests and large-photo stress tests are not complete. Duplicate-key validation is performed before writes; dedicated browser tests cover content mismatch and canonical property ordering.
-3. The first read-only Migration Console is available at `migration-console.html` on the development branch. It supports source preflight and explicit backup download, but no migration confirmation, transaction write, rollback, or production cutover. Backup download must be checked by the operator on the device.
+3. Sprint B.4 adds an explicit backup-gated copy flow: operator reselects the downloaded JSON, the console compares all source entities and values, then requires a separate confirmation before starting the IndexedDB transaction. A post-copy full-content verification writes a separate verification marker. A mismatch is reported as `verification_failed`; neither localStorage nor IndexedDB is automatically deleted or rolled back. The operator must retain both copies for manual diagnosis.
 4. No automatic dual-write or IndexedDB-first reads exist. The preflight report can estimate browser storage usage, but quota values are advisory and browser-dependent.
 5. The app remains localStorage-first until a separate cutover plan is reviewed and accepted.
 6. Real household data and photos must remain on authorized field devices and must not be used as GitHub fixtures.
@@ -46,3 +46,14 @@ npm test
 ```
 
 All test fixtures are synthetic.
+
+
+## Sprint B.4 — backup-gated migration and verification
+
+- The console accepts only a backup envelope for project `NAM PHUOC 2027` with supported PHOTO-TO-GIS schema versions.
+- The operator must reselect the saved backup file; its records, households and folders are compared with the current localStorage snapshot before the migration control can be enabled.
+- A separate explicit checkbox acknowledges the backup and authorizes the copy operation.
+- `migrateAndVerifySnapshot()` refuses a mismatched backup before writing, performs the existing atomic IndexedDB copy transaction, then reads the destination back and compares complete content.
+- Verification status is recorded separately in IndexedDB metadata as `verified` or `verification_failed`. An already-migrated snapshot is verified again rather than trusted solely from its original marker.
+- On conflict or verification failure, no automatic destructive rollback is attempted. Both source and destination remain available for investigation.
+- This remains a development-branch operator tool. It is not a production cutover, dual-write, cross-device sync, or substitute for device-level recovery testing.
