@@ -177,6 +177,71 @@ function compareEntities(expected, actual, key) {
   return { ok: !missing.length && !unexpected.length && !changed.length, missing, unexpected, changed };
 }
 
+
+export function compareSnapshots(expectedInput, actualInput) {
+  const expected = normalizeSnapshot(expectedInput);
+  const actual = normalizeSnapshot(actualInput);
+  const records = compareEntities(expected.records, actual.records, 'id');
+  const households = compareEntities(expected.households, actual.households, 'household_id');
+  const folders = compareEntities(
+    expected.folders.map(name => ({ name })),
+    actual.folders.map(name => ({ name })),
+    'name'
+  );
+  return {
+    ok: records.ok && households.ok && folders.ok && fingerprint(expected) === fingerprint(actual),
+    records, households, folders,
+    expected_fingerprint: fingerprint(expected),
+    actual_fingerprint: fingerprint(actual),
+    record_count_expected: expected.records.length,
+    record_count_actual: actual.records.length,
+    household_count_expected: expected.households.length,
+    household_count_actual: actual.households.length,
+    folder_count_expected: expected.folders.length,
+    folder_count_actual: actual.folders.length
+  };
+}
+
+export async function writeMigrationVerification(status) {
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(['meta'], 'readwrite');
+    const done = transactionDone(tx);
+    tx.objectStore('meta').put({
+      key: 'legacy-localstorage-migration-verification',
+      status: status.ok ? 'verified' : 'verification_failed',
+      verified_at: new Date().toISOString(),
+      expected_fingerprint: status.expected_fingerprint,
+      actual_fingerprint: status.actual_fingerprint
+    });
+    await done;
+  } finally { db.close(); }
+}
+
+export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope) {
+  const source = normalizeSnapshot(sourceInput);
+  if (!backupEnvelope || backupEnvelope.project !== 'NAM PHUOC 2027' ||
+      !['PHOTO-TO-GIS-1.5', 'PHOTO-TO-GIS-1.4'].includes(backupEnvelope.schema)) {
+    throw new TypeError('File backup không đúng dự án hoặc schema được hỗ trợ.');
+  }
+  const backup = normalizeSnapshot(backupEnvelope);
+  const backupCheck = compareSnapshots(source, backup);
+  if (!backupCheck.ok) {
+    return { status: 'backup_mismatch', backup_verification: backupCheck, source_untouched: true };
+  }
+  const migration = await migrateLegacySnapshot(source);
+  if (migration.status === 'conflict') {
+    return { status: 'conflict', migration, source_untouched: true };
+  }
+  const verification = await verifySnapshot(source);
+  await writeMigrationVerification(verification);
+  return {
+    status: verification.ok ? 'verified' : 'verification_failed',
+    migration, verification, source_untouched: true,
+    recovery: verification.ok ? null : 'Giữ nguyên localStorage và IndexedDB để kiểm tra thủ công; không tự động xóa hoặc rollback.'
+  };
+}
+
 export async function verifySnapshot(input) {
   const expected = normalizeSnapshot(input);
   const actual = await getSnapshot();
