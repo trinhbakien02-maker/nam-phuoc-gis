@@ -1,0 +1,31 @@
+name: Validate migration tools
+
+on:
+  pull_request:
+    paths:
+      - "tools/**"
+      - ".github/workflows/validate-migration-tools.yml"
+  push:
+    branches:
+      - main
+      - "sprint-0/**"
+    paths:
+      - "tools/**"
+      - ".github/workflows/validate-migration-tools.yml"
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run migration preview tests
+        run: node --test tools/preview-v21-migration.test.mjs
+      - name: Check JavaScript syntax
+        run: |
+          node --check tools/preview-v21-migration.mjs
+          node --check tools/validate-v21-backup.mjs
