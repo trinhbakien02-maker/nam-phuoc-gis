@@ -12,6 +12,7 @@ on:
       - "sprint-0/**"
     paths:
       - "tools/**"
+      - "index.html"
       - ".github/workflows/validate-migration-tools.yml"
 
 jobs:
