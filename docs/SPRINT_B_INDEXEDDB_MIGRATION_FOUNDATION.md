@@ -9,7 +9,9 @@
 - Add `src/storage/indexeddb-store.js` with versioned IndexedDB stores for records, households, folders, and migration metadata.
 - Add a copy-only migration operation from an explicitly supplied legacy snapshot.
 - Refuse to overwrite a non-empty target database.
-- Record a source fingerprint and make repeated migration of the same snapshot idempotent.
+- Record a canonical source fingerprint (stable object-key ordering; arrays retain order) and make repeated migration of the same content idempotent.
+- Verify full record/household/folder content, including embedded thumbnail data URLs, and report missing, unexpected, or changed entity IDs.
+- Reject duplicate record IDs, household IDs, and normalized folder names before opening a write transaction.
 - Reject malformed records/household identities before opening a write transaction.
 - Add Playwright tests for migration, verification, GPS provenance, thumbnail payload, GIS risk review, APMS-07 draft fields, idempotency, and source conflicts.
 
@@ -25,8 +27,8 @@
 
 ## Current limitations / release gates
 
-1. Verification currently checks entity IDs and counts. A production migration must add canonical content hashes for each record, household and media payload, plus a complete reconciliation report.
-2. Browser quota handling, quota estimation, transaction-abort recovery, schema upgrade tests and large-photo stress tests are not complete.
+1. Verification now compares canonical full entity content and a compact dual 32-bit fingerprint, including thumbnail data URLs. The fingerprint is for accidental-change detection, not a cryptographic signature. Production migration still needs a cryptographic per-media checksum (for example SHA-256), byte-level media reconciliation, and an operator-readable reconciliation report.
+2. Browser quota handling, quota estimation, transaction-abort recovery, schema upgrade tests and large-photo stress tests are not complete. Duplicate-key validation is performed before writes; dedicated browser tests cover content mismatch and canonical property ordering.
 3. No migration UI or operator confirmation workflow exists.
 4. No automatic dual-write or IndexedDB-first reads exist.
 5. The app remains localStorage-first until a separate cutover plan is reviewed and accepted.
