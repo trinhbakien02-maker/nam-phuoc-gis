@@ -71,12 +71,13 @@ export async function getSnapshot() {
   const db = await openDatabase();
   try {
     const tx = db.transaction(STORE_NAMES, 'readonly');
+    const done = transactionDone(tx);
     const [records, households, folders] = await Promise.all([
       requestResult(tx.objectStore('records').getAll()),
       requestResult(tx.objectStore('households').getAll()),
       requestResult(tx.objectStore('folders').getAll())
     ]);
-    await transactionDone(tx);
+    await done;
     return { records, households, folders: folders.map(f => f.name) };
   } finally {
     db.close();
@@ -89,13 +90,14 @@ export async function migrateLegacySnapshot(input) {
   const db = await openDatabase();
   try {
     const check = db.transaction(STORE_NAMES, 'readonly');
+    const checkDone = transactionDone(check);
     const [recordCount, householdCount, folderCount, marker] = await Promise.all([
       requestResult(check.objectStore('records').count()),
       requestResult(check.objectStore('households').count()),
       requestResult(check.objectStore('folders').count()),
       requestResult(check.objectStore('meta').get('legacy-localstorage-migration'))
     ]);
-    await transactionDone(check);
+    await checkDone;
 
     if (marker) {
       return marker.fingerprint === sourceFingerprint
@@ -107,6 +109,7 @@ export async function migrateLegacySnapshot(input) {
     }
 
     const tx = db.transaction(STORE_NAMES, 'readwrite');
+    const writeDone = transactionDone(tx);
     const recordsStore = tx.objectStore('records');
     const householdsStore = tx.objectStore('households');
     const foldersStore = tx.objectStore('folders');
@@ -122,7 +125,7 @@ export async function migrateLegacySnapshot(input) {
       folder_count: snapshot.folders.length,
       mode: 'copy-only'
     });
-    await transactionDone(tx);
+    await writeDone;
     return { status: 'copied', fingerprint: sourceFingerprint };
   } finally {
     db.close();
