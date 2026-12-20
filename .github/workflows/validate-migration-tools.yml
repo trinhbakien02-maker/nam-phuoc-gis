@@ -6,6 +6,9 @@ on:
       - "tools/**"
       - "database/**"
       - "index.html"
+      - "tests/**"
+      - "package.json"
+      - "playwright.config.mjs"
       - ".github/workflows/validate-migration-tools.yml"
   push:
     branches:
@@ -29,6 +32,12 @@ jobs:
           node-version: 20
       - name: Run migration preview tests
         run: node --test tools/preview-v21-migration.test.mjs
+      - name: Install Playwright test runner
+        run: npm install --no-package-lock --no-save @playwright/test@1.58.0
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run frontend browser regression tests
+        run: npm test
       - name: Check JavaScript syntax
         run: |
           node --check tools/preview-v21-migration.mjs
