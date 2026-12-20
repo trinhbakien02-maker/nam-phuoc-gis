@@ -69,3 +69,64 @@ test('IndexedDB migration rejects malformed legacy data before writing', async (
   expect(result.rejected).toBe(true);
   expect(result.snapshot.records).toHaveLength(0);
 });
+
+
+test('content verification detects changed thumbnail and preserves useful mismatch IDs', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const snapshot = {
+      records: [{ id: 'content-record', thumb: 'data:image/jpeg;base64,AAAA', exif: { lat: 15.8, lon: 108.3 } }],
+      households: [{ household_id: 'content-household', notes: 'field note' }],
+      folders: ['Khảo sát chung']
+    };
+    await store.migrateLegacySnapshot(snapshot);
+    const db = await store.openDatabase();
+    const tx = db.transaction(['records'], 'readwrite');
+    tx.objectStore('records').put({ ...snapshot.records[0], thumb: 'data:image/jpeg;base64,BBBB' });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return store.verifySnapshot(snapshot);
+  });
+  expect(result.ok).toBe(false);
+  expect(result.records.changed).toEqual(['content-record']);
+  expect(result.households.changed).toEqual([]);
+});
+
+test('canonical migration fingerprint ignores object property order and rejects duplicate IDs', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const original = {
+      records: [{ id: 'stable-record', exif: { lat: 15.8, lon: 108.3 }, thumb: 'data:image/jpeg;base64,AAAA' }],
+      households: [{ household_id: 'stable-household', household_code: 'NP-01' }],
+      folders: ['Khảo sát chung']
+    };
+    const reordered = {
+      folders: ['Khảo sát chung'],
+      households: [{ household_code: 'NP-01', household_id: 'stable-household' }],
+      records: [{ thumb: 'data:image/jpeg;base64,AAAA', exif: { lon: 108.3, lat: 15.8 }, id: 'stable-record' }]
+    };
+    const first = await store.migrateLegacySnapshot(original);
+    const repeat = await store.migrateLegacySnapshot(reordered);
+    let duplicateRejected = false;
+    try {
+      await store.migrateLegacySnapshot({
+        records: [{ id: 'duplicate' }, { id: 'duplicate' }],
+        households: [],
+        folders: []
+      });
+    } catch (error) {
+      duplicateRejected = /trùng khóa/.test(error.message);
+    }
+    return { first, repeat, duplicateRejected, snapshot: await store.getSnapshot() };
+  });
+  expect(result.first.status).toBe('copied');
+  expect(result.repeat.status).toBe('already_migrated');
+  expect(result.duplicateRejected).toBe(true);
+  expect(result.snapshot.records).toHaveLength(1);
+});
