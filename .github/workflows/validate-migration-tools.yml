@@ -18,6 +18,9 @@ on:
       - "tools/**"
       - "database/**"
       - "index.html"
+      - "tests/**"
+      - "package.json"
+      - "playwright.config.mjs"
       - ".github/workflows/validate-migration-tools.yml"
 
 jobs:
