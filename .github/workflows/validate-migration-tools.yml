@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "tools/**"
+      - "index.html"
       - ".github/workflows/validate-migration-tools.yml"
   push:
     branches:
@@ -29,3 +30,4 @@ jobs:
         run: |
           node --check tools/preview-v21-migration.mjs
           node --check tools/validate-v21-backup.mjs
+          node tools/check-inline-js.mjs
