@@ -14,7 +14,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <main>
 <div class="eyebrow">NAM PHƯỚC 2027 · DATA OPERATIONS</div>
 <h1>Migration Console</h1>
-<p class="lead">Công cụ kiểm tra và sao lưu trước khi chuyển dữ liệu từ localStorage sang IndexedDB. Trang này chỉ đọc dữ liệu nguồn; không tự động di chuyển, ghi đè hoặc xóa dữ liệu.</p>
+<p class="lead">Công cụ kiểm tra, xác nhận file backup và chuyển bản sao sang IndexedDB theo transaction. Dữ liệu localStorage gốc luôn được giữ nguyên.</p>
 <section class="panel" aria-labelledby="source-title">
 <h2 id="source-title">01 / Dữ liệu nguồn trên thiết bị</h2>
 <div id="status" class="status">Chưa kiểm tra</div>
@@ -47,23 +47,33 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <li>Dữ liệu chỉ được đọc từ localStorage trên chính origin của ứng dụng và thiết bị đang mở.</li>
 <li>File backup chứa đầy đủ hồ sơ, ghi chú, tọa độ và thumbnail; cần lưu ở nơi được phân quyền.</li>
 <li>Không tải file backup lên GitHub hoặc gửi qua kênh không được bảo vệ.</li>
-<li>Không có thao tác xóa localStorage, ghi IndexedDB hay chuyển đổi tự động trong phiên bản này.</li>
+<li>Chuyển đổi chỉ chạy sau khi chọn lại file backup khớp hoàn toàn và xác nhận thủ công; localStorage không bị xóa.</li>
 </ul>
 <div class="warning">Nếu có dữ liệu sai cấu trúc hoặc ID trùng, hãy xử lý và sao lưu thủ công trước. Không tiếp tục chuyển đổi dựa trên báo cáo chưa đạt.</div>
 </section>
 <section class="panel">
-<h2>03 / Trạng thái đích IndexedDB</h2>
+<h2>03 / Xác nhận backup và chuyển đổi có kiểm soát</h2>
+<p class="note">Chọn lại file JSON đã tải xuống. Console sẽ so sánh toàn bộ dữ liệu trong file với snapshot hiện tại trên thiết bị trước khi mở quyền chuyển đổi.</p>
+<input id="backup-file" type="file" accept="application/json,.json">
+<p id="backup-check" class="note" role="status" aria-live="polite">Chưa chọn file backup.</p>
+<label style="display:block;margin-top:14px"><input id="operator-confirm" type="checkbox" disabled> Tôi đã tải và kiểm tra file backup JSON, xác nhận đây là dữ liệu của dự án và đồng ý sao chép sang IndexedDB.</label>
+<div class="actions"><button id="migrate" disabled>Sao chép sang IndexedDB và đối chiếu</button></div>
+<div id="migration-result" class="note" role="status" aria-live="polite"></div>
+<div class="warning danger">Không có rollback tự động. Nếu đối chiếu lỗi, giữ nguyên cả localStorage và IndexedDB để kiểm tra thủ công. Không xóa dữ liệu nguồn.</div>
+</section>
+<section class="panel">
+<h2>04 / Trạng thái đích IndexedDB</h2>
 <p class="note">Chưa kiểm tra cơ sở dữ liệu đích. Việc mở kiểm tra chỉ được thực hiện khi bấm nút bên dưới.</p>
 <div class="actions"><button id="check-target" class="secondary">Kiểm tra IndexedDB đích</button></div>
 <div id="target-status" class="note" role="status" aria-live="polite">Chưa mở IndexedDB.</div>
 </section>
-<footer>Migration Console · Sprint B.3 · Bản thử nghiệm trên nhánh phát triển. Không dùng làm công cụ chuyển đổi production cho đến khi quy trình phục hồi và kiểm thử thiết bị hoàn tất.</footer>
+<footer>Migration Console · Sprint B.4 · Bản thử nghiệm trên nhánh phát triển. Không dùng làm công cụ chuyển đổi production cho đến khi quy trình phục hồi và kiểm thử thiết bị hoàn tất.</footer>
 </main>
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
-import { getSnapshot, verifySnapshot } from './src/storage/indexeddb-store.js';
+import { getSnapshot, migrateAndVerifySnapshot } from './src/storage/indexeddb-store.js';
 const $ = id => document.getElementById(id);
-let latestPreview = null;
+let latestPreview = null;\nlet verifiedBackup = null;
 const fmt = value => {
   if (!Number.isFinite(value)) return 'Không khả dụng';
   if (value < 1024) return value + ' B';
@@ -107,6 +117,61 @@ async function refresh() {
   } catch (error) { showError(error); }
 }
 $('refresh').addEventListener('click', refresh);
+$('backup-file').addEventListener('change', async event => {
+  verifiedBackup = null;
+  $('operator-confirm').checked = false;
+  $('operator-confirm').disabled = true;
+  $('migrate').disabled = true;
+  const file = event.target.files?.[0];
+  if (!file || !latestPreview?.ready_for_operator_review) {
+    $('backup-check').textContent = 'Nguồn chưa đạt preflight hoặc chưa chọn file.';
+    return;
+  }
+  try {
+    const envelope = JSON.parse(await file.text());
+    const source = latestPreview.snapshot;
+    const canonical = value => {
+      if (Array.isArray(value)) return value.map(canonical);
+      if (value && typeof value === 'object') return Object.keys(value).sort().reduce((o,k)=>(o[k]=canonical(value[k]),o),{});
+      return value;
+    };
+    const sortBy = (items,key) => [...items].sort((a,b)=>String(a[key]).localeCompare(String(b[key])));
+    const same = JSON.stringify(canonical({
+      records:sortBy(source.records,'id'), households:sortBy(source.households,'household_id'), folders:[...source.folders].sort()
+    })) === JSON.stringify(canonical({
+      records:sortBy(envelope.records || [],'id'), households:sortBy(envelope.households || [],'household_id'), folders:[...(envelope.folders || [])].sort()
+    }));
+    if (envelope.project !== 'NAM PHUOC 2027' || !['PHOTO-TO-GIS-1.5','PHOTO-TO-GIS-1.4'].includes(envelope.schema) || !same) {
+      throw new Error('Backup không khớp dữ liệu nguồn hiện tại hoặc sai dự án/schema.');
+    }
+    verifiedBackup = envelope;
+    $('backup-check').textContent = 'Đã đọc file và đối chiếu khớp toàn bộ dữ liệu nguồn. File: ' + file.name;
+    $('operator-confirm').disabled = false;
+  } catch (error) {
+    $('backup-check').textContent = 'Không chấp nhận backup: ' + error.message;
+  }
+});
+$('operator-confirm').addEventListener('change', event => {
+  $('migrate').disabled = !(event.target.checked && verifiedBackup && latestPreview?.ready_for_operator_review);
+});
+$('migrate').addEventListener('click', async () => {
+  if (!verifiedBackup || !$('operator-confirm').checked || !latestPreview?.ready_for_operator_review) return;
+  $('migrate').disabled = true;
+  $('migration-result').textContent = 'Đang sao chép và đối chiếu. Không đóng tab…';
+  try {
+    const result = await migrateAndVerifySnapshot(latestPreview.snapshot, verifiedBackup);
+    $('migration-result').textContent = result.status === 'verified'
+      ? 'ĐÃ ĐỐI CHIẾU: IndexedDB khớp hoàn toàn với backup và nguồn. localStorage chưa bị thay đổi.'
+      : 'KẾT QUẢ: ' + result.status + '. ' + (result.migration?.reason || result.recovery || 'Cần rà soát thủ công.');
+    if (result.verification) {
+      $('migration-result').textContent += ' Records: ' + result.verification.record_count_actual + '/' + result.verification.record_count_expected +
+        '; households: ' + result.verification.household_count_actual + '/' + result.verification.household_count_expected +
+        '; folders: ' + result.verification.folder_count_actual + '/' + result.verification.folder_count_expected + '.';
+    }
+  } catch (error) {
+    $('migration-result').textContent = 'LỖI: ' + error.message + ' Dữ liệu nguồn được giữ nguyên; cần kiểm tra thủ công.';
+  }
+});
 $('backup').addEventListener('click', () => {
   if (!latestPreview?.ready_for_operator_review) return;
   const envelope = createBackupEnvelope(latestPreview);
