@@ -65,7 +65,7 @@ CREATE TABLE survey_events (
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
  created_by uuid, updated_by uuid,
  FOREIGN KEY (household_id,project_id) REFERENCES households(id,project_id) ON DELETE RESTRICT,
- UNIQUE (project_id,legacy_record_id)
+ UNIQUE (project_id,legacy_record_id), UNIQUE (id,project_id)
 );
 CREATE INDEX survey_events_household_idx ON survey_events(project_id,household_id);
 CREATE INDEX survey_events_group_date_idx ON survey_events(project_id,survey_group,survey_date);
@@ -96,7 +96,7 @@ CREATE TABLE media_assets (
  legacy_record_id text, legacy_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived','deleted')),
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), created_by uuid,
- UNIQUE (project_id,storage_key), UNIQUE (project_id,legacy_record_id)
+ UNIQUE (project_id,storage_key), UNIQUE (project_id,legacy_record_id), UNIQUE (id,project_id)
 );
 CREATE INDEX media_assets_project_created_idx ON media_assets(project_id,created_at);
 CREATE INDEX media_assets_exif_gix ON media_assets USING gist(exif_location);
@@ -105,10 +105,12 @@ CREATE INDEX media_assets_selected_gix ON media_assets USING gist(selected_locat
 
 CREATE TABLE survey_event_media (
  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
- survey_event_id uuid NOT NULL REFERENCES survey_events(id) ON DELETE RESTRICT,
- media_asset_id uuid NOT NULL REFERENCES media_assets(id) ON DELETE RESTRICT,
+ survey_event_id uuid NOT NULL,
+ media_asset_id uuid NOT NULL,
  relationship text NOT NULL DEFAULT 'evidence', created_at timestamptz NOT NULL DEFAULT now(),
- PRIMARY KEY (survey_event_id,media_asset_id)
+ PRIMARY KEY (survey_event_id,media_asset_id),
+ FOREIGN KEY (survey_event_id,project_id) REFERENCES survey_events(id,project_id) ON DELETE RESTRICT,
+ FOREIGN KEY (media_asset_id,project_id) REFERENCES media_assets(id,project_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE gis_features (
@@ -123,7 +125,8 @@ CREATE TABLE gis_features (
  legacy_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
  created_by uuid, updated_by uuid,
- FOREIGN KEY (household_id,project_id) REFERENCES households(id,project_id) ON DELETE RESTRICT
+ FOREIGN KEY (household_id,project_id) REFERENCES households(id,project_id) ON DELETE RESTRICT,
+ UNIQUE (id,project_id)
 );
 CREATE INDEX gis_features_project_type_idx ON gis_features(project_id,feature_type);
 CREATE INDEX gis_features_geometry_gix ON gis_features USING gist(geometry);
@@ -131,7 +134,7 @@ CREATE INDEX gis_features_geometry_gix ON gis_features USING gist(geometry);
 CREATE TABLE flood_observations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
- gis_feature_id uuid NOT NULL REFERENCES gis_features(id) ON DELETE RESTRICT,
+ gis_feature_id uuid NOT NULL,
  water_level_m numeric, water_level_datum text NOT NULL DEFAULT 'unknown',
  flood_depth_cm numeric CHECK (flood_depth_cm IS NULL OR flood_depth_cm >= 0),
  flood_mark_cm numeric CHECK (flood_mark_cm IS NULL OR flood_mark_cm >= 0),
@@ -140,7 +143,8 @@ CREATE TABLE flood_observations (
  observed_at timestamptz,
  confidence text CHECK (confidence IS NULL OR confidence IN ('high','medium','low','unknown')),
  notes text, legacy_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
- created_at timestamptz NOT NULL DEFAULT now(), created_by uuid
+ created_at timestamptz NOT NULL DEFAULT now(), created_by uuid,
+ FOREIGN KEY (gis_feature_id,project_id) REFERENCES gis_features(id,project_id) ON DELETE RESTRICT
 );
 CREATE INDEX flood_observations_project_time_idx ON flood_observations(project_id,observed_at);
 
