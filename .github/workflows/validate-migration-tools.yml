@@ -68,4 +68,4 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d namphuoc_test -v ON_ERROR_STOP=1 -c "SELECT postgis_full_version();"
-          psql -h localhost -U postgres -d namphuoc_test -v ON_ERROR_STOP=1 -c "SELECT count(*) = 11 AS expected_core_tables FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';"
+          psql -h localhost -U postgres -d namphuoc_test -v ON_ERROR_STOP=1 -c "SELECT count(*) = 12 AS expected_core_tables FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';"
