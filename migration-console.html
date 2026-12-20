@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAM PHƯỚC 2027 · Migration Console</title>
+<style>
+:root{color-scheme:light;--ink:#17231f;--muted:#66736d;--line:#dce4df;--paper:#f5f7f5;--green:#176b4a;--amber:#9a5a08;--red:#a12c2c}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12px;letter-spacing:.14em;font-weight:700;color:var(--green)}h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:8px 0 10px}.lead{color:var(--muted);max-width:720px}.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:18px}.panel h2{font-size:18px;margin:0 0 14px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.metric{border:1px solid var(--line);border-radius:12px;padding:14px}.metric strong{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.metric span{font-size:12px;color:var(--muted)}.status{display:inline-flex;align-items:center;border-radius:99px;padding:5px 10px;font-size:12px;font-weight:700;background:#edf3ef;color:var(--green)}.status.warn{background:#fff3df;color:var(--amber)}.status.error{background:#ffeded;color:var(--red)}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}button{border:0;border-radius:10px;padding:11px 16px;font:inherit;font-weight:650;cursor:pointer;background:var(--green);color:white}button.secondary{background:white;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}.note{font-size:13px;color:var(--muted)}.warning{border-left:3px solid #d59b37;background:#fff8ea;padding:12px 14px;border-radius:0 10px 10px 0;margin-top:14px}.danger{border-left-color:var(--red);background:#fff1f1}.details{display:grid;grid-template-columns:1fr 1fr;gap:12px}.details div{padding:10px 0;border-bottom:1px solid var(--line)}.details dt{font-size:12px;color:var(--muted)}.details dd{margin:2px 0 0;font-weight:650}.mono{font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px;overflow-wrap:anywhere}#message{min-height:24px;margin-top:12px;color:var(--muted)}footer{margin-top:24px;color:var(--muted);font-size:12px}@media(max-width:640px){main{padding:24px 14px 40px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.details{grid-template-columns:1fr}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">NAM PHƯỚC 2027 · DATA OPERATIONS</div>
+<h1>Migration Console</h1>
+<p class="lead">Công cụ kiểm tra và sao lưu trước khi chuyển dữ liệu từ localStorage sang IndexedDB. Trang này chỉ đọc dữ liệu nguồn; không tự động di chuyển, ghi đè hoặc xóa dữ liệu.</p>
+<section class="panel" aria-labelledby="source-title">
+<h2 id="source-title">01 / Dữ liệu nguồn trên thiết bị</h2>
+<div id="status" class="status">Chưa kiểm tra</div>
+<div class="grid" style="margin-top:14px">
+<div class="metric"><strong id="records">—</strong><span>Bản ghi khảo sát</span></div>
+<div class="metric"><strong id="households">—</strong><span>Hồ sơ hộ dân</span></div>
+<div class="metric"><strong id="folders">—</strong><span>Thư mục ảnh</span></div>
+<div class="metric"><strong id="gps">—</strong><span>Bản ghi có GPS</span></div>
+<div class="metric"><strong id="images">—</strong><span>Bản ghi có thumbnail</span></div>
+<div class="metric"><strong id="image-size">—</strong><span>Dung lượng ảnh ước tính</span></div>
+</div>
+<dl class="details" style="margin-top:14px">
+<div><dt>Dung lượng localStorage đã dùng cho 3 khóa</dt><dd id="source-size">—</dd></div>
+<div><dt>Quota trình duyệt (ước tính)</dt><dd id="quota">—</dd></div>
+<div><dt>Kiểm tra ID bản ghi trùng</dt><dd id="duplicate-records">—</dd></div>
+<div><dt>Kiểm tra ID hộ dân trùng</dt><dd id="duplicate-households">—</dd></div>
+<div><dt>Kiểm tra folder trùng</dt><dd id="duplicate-folders">—</dd></div>
+<div><dt>Kiểm tra cấu trúc dữ liệu</dt><dd id="invalid">—</dd></div>
+</dl>
+<div id="warnings"></div>
+<div class="actions">
+<button id="refresh">Kiểm tra lại dữ liệu</button>
+<button id="backup" class="secondary" disabled>Tải bản sao lưu JSON</button>
+</div>
+<div id="message" role="status" aria-live="polite"></div>
+</section>
+<section class="panel">
+<h2>02 / Quy tắc an toàn</h2>
+<ul>
+<li>Dữ liệu chỉ được đọc từ localStorage trên chính origin của ứng dụng và thiết bị đang mở.</li>
+<li>File backup chứa đầy đủ hồ sơ, ghi chú, tọa độ và thumbnail; cần lưu ở nơi được phân quyền.</li>
+<li>Không tải file backup lên GitHub hoặc gửi qua kênh không được bảo vệ.</li>
+<li>Không có thao tác xóa localStorage, ghi IndexedDB hay chuyển đổi tự động trong phiên bản này.</li>
+</ul>
+<div class="warning">Nếu có dữ liệu sai cấu trúc hoặc ID trùng, hãy xử lý và sao lưu thủ công trước. Không tiếp tục chuyển đổi dựa trên báo cáo chưa đạt.</div>
+</section>
+<section class="panel">
+<h2>03 / Trạng thái đích IndexedDB</h2>
+<p class="note">Chưa kiểm tra cơ sở dữ liệu đích. Việc mở kiểm tra chỉ được thực hiện khi bấm nút bên dưới.</p>
+<div class="actions"><button id="check-target" class="secondary">Kiểm tra IndexedDB đích</button></div>
+<div id="target-status" class="note" role="status" aria-live="polite">Chưa mở IndexedDB.</div>
+</section>
+<footer>Migration Console · Sprint B.3 · Bản thử nghiệm trên nhánh phát triển. Không dùng làm công cụ chuyển đổi production cho đến khi quy trình phục hồi và kiểm thử thiết bị hoàn tất.</footer>
+</main>
+<script type="module">
+import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
+import { getSnapshot, verifySnapshot } from './src/storage/indexeddb-store.js';
+const $ = id => document.getElementById(id);
+let latestPreview = null;
+const fmt = value => {
+  if (!Number.isFinite(value)) return 'Không khả dụng';
+  if (value < 1024) return value + ' B';
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+  return (value / 1024 / 1024).toFixed(2) + ' MB';
+};
+function showError(error) {
+  $('status').className = 'status error';
+  $('status').textContent = 'Không thể kiểm tra';
+  $('message').textContent = error.message || String(error);
+  $('backup').disabled = true;
+  latestPreview = null;
+}
+async function refresh() {
+  $('message').textContent = 'Đang đọc dữ liệu nguồn…';
+  $('backup').disabled = true;
+  try {
+    const preview = await createMigrationPreview();
+    latestPreview = preview;
+    const c = preview.counts, v = preview.validation;
+    $('records').textContent = c.records;
+    $('households').textContent = c.households;
+    $('folders').textContent = c.folders;
+    $('gps').textContent = c.recordsWithGps;
+    $('images').textContent = c.recordsWithThumbnail;
+    $('image-size').textContent = fmt(c.thumbnailBytesApprox);
+    $('source-size').textContent = fmt(preview.source.bytes);
+    $('quota').textContent = preview.storageEstimate?.quota ? fmt(preview.storageEstimate.quota) : 'Không khả dụng';
+    $('duplicate-records').textContent = v.duplicateRecordIds;
+    $('duplicate-households').textContent = v.duplicateHouseholdIds;
+    $('duplicate-folders').textContent = v.duplicateFolders;
+    $('invalid').textContent = v.invalidRecords + v.invalidHouseholds + v.invalidFolders;
+    const issues = Object.values(v).reduce((sum, n) => sum + n, 0);
+    $('status').className = issues ? 'status error' : 'status';
+    $('status').textContent = issues ? 'Cần rà soát dữ liệu' : 'Cấu trúc dữ liệu đạt kiểm tra sơ bộ';
+    $('warnings').innerHTML = issues
+      ? '<div class="warning danger">Phát hiện ' + issues + ' vấn đề. Chức năng tải backup bị khóa để tránh tạo bản sao từ dữ liệu chưa hợp lệ.</div>'
+      : '<div class="warning">Đây là kiểm tra cấu trúc và tính nhất quán cơ bản, không thay thế đối chiếu thủ công với thiết bị nguồn.</div>';
+    $('backup').disabled = issues > 0;
+    $('message').textContent = 'Đã kiểm tra xong. Dữ liệu nguồn chưa bị thay đổi.';
+  } catch (error) { showError(error); }
+}
+$('refresh').addEventListener('click', refresh);
+$('backup').addEventListener('click', () => {
+  if (!latestPreview?.ready_for_operator_review) return;
+  const envelope = createBackupEnvelope(latestPreview);
+  const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'nam-phuoc-gis-backup-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $('message').textContent = 'Đã tạo yêu cầu tải backup. Hãy xác nhận file đã được lưu trên thiết bị.';
+});
+$('check-target').addEventListener('click', async () => {
+  $('target-status').textContent = 'Đang mở IndexedDB…';
+  try {
+    const snapshot = await getSnapshot();
+    $('target-status').textContent = 'IndexedDB đang có ' + snapshot.records.length + ' bản ghi, ' +
+      snapshot.households.length + ' hồ sơ hộ và ' + snapshot.folders.length + ' thư mục. Chưa thực hiện ghi hoặc chuyển đổi.';
+  } catch (error) {
+    $('target-status').textContent = 'Không thể đọc IndexedDB: ' + error.message;
+  }
+});
+refresh();
+</script>
+</body>
+</html>
