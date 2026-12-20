@@ -130,3 +130,71 @@ test('canonical migration fingerprint ignores object property order and rejects 
   expect(result.duplicateRejected).toBe(true);
   expect(result.snapshot.records).toHaveLength(1);
 });
+
+
+test('migration preflight is read-only and reports source integrity, image size and quota', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { createMigrationPreview, createBackupEnvelope } = await import('/src/storage/migration-preview.js');
+    const values = new Map([
+      ['np27_gis_v12', JSON.stringify([
+        { id: 'preview-1', lat: 15.8, lon: 108.3, thumb: 'data:image/jpeg;base64,QUJDRA==' },
+        { id: 'preview-2', lat: 15.9, lon: 108.4 }
+      ])],
+      ['np27_gis_v12_households', JSON.stringify([{ household_id: 'house-1', notes: 'private note' }])],
+      ['np27_gis_v12_folders', JSON.stringify(['Khảo sát chung'])]
+    ]);
+    const storage = {
+      getItem(key) { return values.has(key) ? values.get(key) : null; },
+      setItem() { throw new Error('write attempted'); },
+      removeItem() { throw new Error('delete attempted'); }
+    };
+    const before = [...values.entries()];
+    const preview = await createMigrationPreview({
+      storage,
+      estimate: async () => ({ usage: 1200, quota: 9000 })
+    });
+    const backup = createBackupEnvelope(preview);
+    return {
+      preview,
+      backup,
+      unchanged: JSON.stringify(before) === JSON.stringify([...values.entries()])
+    };
+  });
+  expect(result.preview.preview_only).toBe(true);
+  expect(result.preview.writes_performed).toBe(false);
+  expect(result.preview.ready_for_operator_review).toBe(true);
+  expect(result.preview.counts.records).toBe(2);
+  expect(result.preview.counts.recordsWithGps).toBe(2);
+  expect(result.preview.counts.recordsWithThumbnail).toBe(1);
+  expect(result.preview.storageEstimate).toEqual({ usage: 1200, quota: 9000 });
+  expect(result.backup.records[0].thumb).toContain('base64');
+  expect(result.backup.households[0].notes).toBe('private note');
+  expect(result.unchanged).toBe(true);
+});
+
+test('migration preflight blocks malformed data and duplicate identities', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { createMigrationPreview } = await import('/src/storage/migration-preview.js');
+    const storage = {
+      getItem(key) {
+        if (key === 'np27_gis_v12') return JSON.stringify([{ id: 'duplicate' }, { id: 'duplicate' }]);
+        if (key === 'np27_gis_v12_households') return JSON.stringify([{ household_id: 'h1' }, { household_id: 'h1' }]);
+        if (key === 'np27_gis_v12_folders') return JSON.stringify(['Khảo sát chung', ' khảo sát chung ']);
+        return null;
+      }
+    };
+    const report = await createMigrationPreview({ storage, estimate: async () => ({}) });
+    let malformedRejected = false;
+    try {
+      await createMigrationPreview({ storage: { getItem: () => '{bad json' }, estimate: async () => ({}) });
+    } catch (error) { malformedRejected = /JSON hợp lệ/.test(error.message); }
+    return { report, malformedRejected };
+  });
+  expect(result.report.ready_for_operator_review).toBe(false);
+  expect(result.report.validation.duplicateRecordIds).toBe(1);
+  expect(result.report.validation.duplicateHouseholdIds).toBe(1);
+  expect(result.report.validation.duplicateFolders).toBe(1);
+  expect(result.malformedRejected).toBe(true);
+});
