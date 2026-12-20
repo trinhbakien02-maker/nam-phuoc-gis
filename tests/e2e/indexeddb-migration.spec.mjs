@@ -198,3 +198,57 @@ test('migration preflight blocks malformed data and duplicate identities', async
   expect(result.report.validation.duplicateFolders).toBe(1);
   expect(result.malformedRejected).toBe(true);
 });
+
+
+test('backup-gated migration verifies copy and records verification status without touching source', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = { records: [{ id: 'gated-1', thumb: 'data:image/jpeg;base64,AAAA' }], households: [{ household_id: 'gated-h1' }], folders: ['Khảo sát chung'] };
+    const backup = { project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...source };
+    const localSource = JSON.stringify(source);
+    const outcome = await store.migrateAndVerifySnapshot(source, backup);
+    const db = await store.openDatabase();
+    const tx = db.transaction(['meta'], 'readonly');
+    const marker = await new Promise((resolve, reject) => {
+      const request = tx.objectStore('meta').get('legacy-localstorage-migration-verification');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return { outcome, marker, localSourceAfter: JSON.stringify(source) };
+  });
+  expect(result.outcome.status).toBe('verified');
+  expect(result.outcome.source_untouched).toBe(true);
+  expect(result.outcome.verification.ok).toBe(true);
+  expect(result.marker.status).toBe('verified');
+  expect(result.localSourceAfter).toContain('gated-1');
+});
+
+test('backup-gated migration rejects a backup mismatch before creating IndexedDB records', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = { records: [{ id: 'source-id' }], households: [], folders: ['Khảo sát chung'] };
+    const backup = { project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', records: [{ id: 'other-id' }], households: [], folders: ['Khảo sát chung'] };
+    const outcome = await store.migrateAndVerifySnapshot(source, backup);
+    return { outcome, snapshot: await store.getSnapshot() };
+  });
+  expect(result.outcome.status).toBe('backup_mismatch');
+  expect(result.snapshot.records).toHaveLength(0);
+});
+
+test('backup-gated migration re-verifies an already migrated matching snapshot', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = { records: [{ id: 'repeat-verified' }], households: [], folders: ['Khảo sát chung'] };
+    const backup = { project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...source };
+    const first = await store.migrateAndVerifySnapshot(source, backup);
+    const second = await store.migrateAndVerifySnapshot(source, backup);
+    return { first, second };
+  });
+  expect(result.first.status).toBe('verified');
+  expect(result.second.status).toBe('verified');
+  expect(result.second.migration.status).toBe('already_migrated');
+});
