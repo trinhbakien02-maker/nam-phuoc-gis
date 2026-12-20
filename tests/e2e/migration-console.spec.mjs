@@ -44,3 +44,32 @@ test('migration console locks backup export when duplicate identities are found'
   await expect(page.locator('#status')).toContainText('Cần rà soát');
   await expect(page.getByRole('button', { name: 'Tải bản sao lưu JSON' })).toBeDisabled();
 });
+
+
+test('migration console requires a matching reselected backup and explicit operator confirmation', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([{ id: 'gate-record' }]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Khảo sát chung']));
+  });
+  await page.goto('/migration-console.html');
+  const migrate = page.getByRole('button', { name: 'Sao chép sang IndexedDB và đối chiếu' });
+  await expect(migrate).toBeDisabled();
+  const backup = {
+    project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+    records: [{ id: 'gate-record' }], households: [], folders: ['Khảo sát chung']
+  };
+  await page.locator('#backup-file').setInputFiles({
+    name: 'verified-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup))
+  });
+  await expect(page.locator('#backup-check')).toContainText('khớp toàn bộ');
+  await expect(migrate).toBeDisabled();
+  await page.locator('#operator-confirm').check();
+  await expect(migrate).toBeEnabled();
+  await migrate.click();
+  await expect(page.locator('#migration-result')).toContainText('ĐÃ ĐỐI CHIẾU');
+  const source = await page.evaluate(() => localStorage.getItem('np27_gis_v12'));
+  expect(JSON.parse(source)[0].id).toBe('gate-record');
+});
