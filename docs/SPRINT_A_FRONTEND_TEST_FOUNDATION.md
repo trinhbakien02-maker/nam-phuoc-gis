@@ -11,6 +11,7 @@
 - Browser smoke test for the map-first app, dashboard, survey capture, GPS, and backup controls.
 - Synthetic legacy localStorage fixture test covering record preservation, household metadata initialization and folder preservation.
 - JSON export test verifying the exported envelope and original record identity.
+- Startup persistence regression for separate EXIF/device GPS evidence, GPS review history, GIS risk review, and APMS-07 draft assessment fields.
 
 ## Run locally
 
@@ -31,4 +32,4 @@ CI pins the Playwright runner version, installs Chromium with system dependencie
 
 ## Known test boundaries
 
-The initial suite verifies app boot, key controls, synthetic legacy record initialization, and JSON export. It does not yet test camera hardware, actual GPS permission prompts, EXIF parsing from real images, offline basemap tiles, import conflict resolution, or multi-device synchronization.
+The suite verifies app boot, key controls, synthetic legacy record initialization, JSON export, and preservation of GPS provenance plus household assessment payloads during startup. It does not yet test camera hardware, actual GPS permission prompts, EXIF parsing from real images, offline basemap tiles, import conflict resolution, or multi-device synchronization.
