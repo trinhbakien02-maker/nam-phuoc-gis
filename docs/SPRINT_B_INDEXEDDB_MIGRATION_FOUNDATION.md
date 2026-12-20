@@ -15,6 +15,7 @@
 - Reject malformed records/household identities before opening a write transaction.
 - Add `src/storage/migration-preview.js` to read the exact V2.1/V2.2+ localStorage keys and produce a read-only preflight report, including record/household/folder counts, GPS/image counts, approximate thumbnail bytes, duplicate/invalid identity checks, and browser storage quota estimate where supported.
 - Add a portable backup-envelope builder that returns the original records, households and folders without writing or deleting browser data.
+- Add `migration-console.html`, a standalone same-origin read-only console for source metrics, validation status, browser quota estimate, and explicit JSON backup download. The console never automatically migrates data; IndexedDB inspection is an explicit user action.
 - Add Playwright tests for migration, verification, GPS provenance, thumbnail payload, GIS risk review, APMS-07 draft fields, idempotency, source conflicts, preflight validation and read-only guarantees.
 
 ## Safety properties
@@ -31,7 +32,7 @@
 
 1. Verification now compares canonical full entity content and a compact dual 32-bit fingerprint, including thumbnail data URLs. The fingerprint is for accidental-change detection, not a cryptographic signature. Production migration still needs a cryptographic per-media checksum (for example SHA-256), byte-level media reconciliation, and an operator-readable reconciliation report.
 2. Browser quota handling, quota estimation, transaction-abort recovery, schema upgrade tests and large-photo stress tests are not complete. Duplicate-key validation is performed before writes; dedicated browser tests cover content mismatch and canonical property ordering.
-3. No migration UI or operator confirmation workflow exists. The preflight module is an API foundation only; it does not trigger a download or migration automatically.
+3. The first read-only Migration Console is available at `migration-console.html` on the development branch. It supports source preflight and explicit backup download, but no migration confirmation, transaction write, rollback, or production cutover. Backup download must be checked by the operator on the device.
 4. No automatic dual-write or IndexedDB-first reads exist. The preflight report can estimate browser storage usage, but quota values are advisory and browser-dependent.
 5. The app remains localStorage-first until a separate cutover plan is reviewed and accepted.
 6. Real household data and photos must remain on authorized field devices and must not be used as GitHub fixtures.
