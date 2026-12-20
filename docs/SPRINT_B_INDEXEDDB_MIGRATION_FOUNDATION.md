@@ -1,0 +1,43 @@
+# Sprint B — IndexedDB migration foundation
+
+**Status:** Copy-only migration prototype and browser regression tests added.  
+**App storage mode:** The production-facing app still reads and writes localStorage. IndexedDB is not activated for field capture.  
+**Production:** No changes to `main` or GitHub Pages.
+
+## Scope of this increment
+
+- Add `src/storage/indexeddb-store.js` with versioned IndexedDB stores for records, households, folders, and migration metadata.
+- Add a copy-only migration operation from an explicitly supplied legacy snapshot.
+- Refuse to overwrite a non-empty target database.
+- Record a source fingerprint and make repeated migration of the same snapshot idempotent.
+- Reject malformed records/household identities before opening a write transaction.
+- Add Playwright tests for migration, verification, GPS provenance, thumbnail payload, GIS risk review, APMS-07 draft fields, idempotency, and source conflicts.
+
+## Safety properties
+
+- No automatic migration runs when the app starts.
+- No localStorage key is deleted, renamed, or rewritten by this module.
+- No cutover or fallback behavior is enabled.
+- EXIF GPS and device GPS remain separate nested values.
+- Household records are keyed by stable IDs; no matching by proximity or names.
+- A different source snapshot is not silently merged into an already migrated database.
+- The prototype stores the current thumbnail data URL as part of the record. A later media-blob design is still needed to reduce duplication and quota pressure.
+
+## Current limitations / release gates
+
+1. Verification currently checks entity IDs and counts. A production migration must add canonical content hashes for each record, household and media payload, plus a complete reconciliation report.
+2. Browser quota handling, quota estimation, transaction-abort recovery, schema upgrade tests and large-photo stress tests are not complete.
+3. No migration UI or operator confirmation workflow exists.
+4. No automatic dual-write or IndexedDB-first reads exist.
+5. The app remains localStorage-first until a separate cutover plan is reviewed and accepted.
+6. Real household data and photos must remain on authorized field devices and must not be used as GitHub fixtures.
+
+## Test
+
+```bash
+npm install
+npx playwright install chromium
+npm test
+```
+
+All test fixtures are synthetic.
