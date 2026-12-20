@@ -20,7 +20,7 @@ npx playwright install chromium
 npm test
 ```
 
-CI installs the locked npm dependency tree with `npm ci`, installs Chromium with system dependencies, and runs the browser tests.
+CI pins the Playwright runner version, installs Chromium with system dependencies on Ubuntu 24.04, and runs the browser tests. The repository does not yet include a lockfile; dependency-locking is a separate follow-up before production release.
 
 ## Data safety
 
