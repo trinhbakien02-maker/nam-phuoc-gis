@@ -73,12 +73,13 @@ CREATE INDEX survey_events_group_date_idx ON survey_events(project_id,survey_gro
 CREATE TABLE survey_observations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
- survey_event_id uuid NOT NULL REFERENCES survey_events(id) ON DELETE RESTRICT,
+ survey_event_id uuid NOT NULL,
  observation_key text NOT NULL, value jsonb NOT NULL, unit text, datum text, method text, source text,
  observed_at timestamptz,
  confidence text CHECK (confidence IS NULL OR confidence IN ('high','medium','low','unknown')),
  legacy_payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now(),
- created_by uuid, UNIQUE (survey_event_id,observation_key), UNIQUE (id,project_id)
+ created_by uuid, UNIQUE (survey_event_id,observation_key), UNIQUE (id,project_id),
+ FOREIGN KEY (survey_event_id,project_id) REFERENCES survey_events(id,project_id) ON DELETE RESTRICT
 );
 CREATE INDEX survey_observations_project_idx ON survey_observations(project_id,observation_key);
 
