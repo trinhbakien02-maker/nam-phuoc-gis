@@ -71,7 +71,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 </main>
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
-import { getSnapshot, migrateAndVerifySnapshot } from './src/storage/indexeddb-store.js';
+import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots } from './src/storage/indexeddb-store.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -128,6 +128,13 @@ async function refresh() {
   } catch (error) { showError(error); }
 }
 $('refresh').addEventListener('click', refresh);
+window.addEventListener('storage', event => {
+  if (Object.values(latestPreview?.source?.keys || {}).includes(event.key)) {
+    latestPreview = null;
+    invalidateBackup('Dữ liệu nguồn vừa thay đổi ở tab khác. Hãy kiểm tra lại và chọn backup mới.');
+    $('message').textContent = 'Phát hiện thay đổi localStorage từ tab khác; backup cũ đã bị vô hiệu hóa.';
+  }
+});
 $('backup-file').addEventListener('change', async event => {
   verifiedBackup = null;
   $('operator-confirm').checked = false;
@@ -168,9 +175,25 @@ $('operator-confirm').addEventListener('change', event => {
 $('migrate').addEventListener('click', async () => {
   if (!verifiedBackup || !$('operator-confirm').checked || !latestPreview?.ready_for_operator_review) return;
   $('migrate').disabled = true;
-  $('migration-result').textContent = 'Đang sao chép và đối chiếu. Không đóng tab…';
+  $('migration-result').textContent = 'Đang kiểm tra lại nguồn mới nhất trước khi ghi…';
   try {
-    const result = await migrateAndVerifySnapshot(latestPreview.snapshot, verifiedBackup);
+    const freshPreview = await createMigrationPreview();
+    const freshCheck = compareSnapshots(latestPreview.snapshot, freshPreview.snapshot);
+    if (!freshPreview.ready_for_operator_review || !freshCheck.ok) {
+      latestPreview = freshPreview;
+      invalidateBackup('Nguồn đã thay đổi hoặc không còn đạt preflight. Hãy kiểm tra lại và chọn file backup mới.');
+      $('migration-result').textContent = 'ĐÃ DỪNG: dữ liệu nguồn thay đổi kể từ lần đối chiếu backup. Chưa ghi vào IndexedDB.';
+      return;
+    }
+    latestPreview = freshPreview;
+    const backupCheck = compareSnapshots(freshPreview.snapshot, verifiedBackup);
+    if (!backupCheck.ok) {
+      invalidateBackup('Backup không còn khớp snapshot nguồn mới nhất.');
+      $('migration-result').textContent = 'ĐÃ DỪNG: backup không khớp nguồn mới nhất. Chưa ghi vào IndexedDB.';
+      return;
+    }
+    $('migration-result').textContent = 'Đang sao chép và đối chiếu. Không đóng tab…';
+    const result = await migrateAndVerifySnapshot(freshPreview.snapshot, verifiedBackup);
     $('migration-result').textContent = result.status === 'verified'
       ? 'ĐÃ ĐỐI CHIẾU: IndexedDB khớp hoàn toàn với backup và nguồn. localStorage chưa bị thay đổi.'
       : 'KẾT QUẢ: ' + result.status + '. ' + (result.migration?.reason || result.recovery || 'Cần rà soát thủ công.');
