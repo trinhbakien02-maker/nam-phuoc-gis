@@ -153,3 +153,53 @@ test('migration refuses a source changed after backup selection', async ({ page 
   });
   expect(target.records).toHaveLength(0);
 });
+
+
+test('restore file preflight rejects a backup whose household data changed after export', async ({ page }) => {
+  await page.goto('/migration-console.html');
+  const backup = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const value = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'ui-integrity-record', surveyData: { flood_depth_cm: 25 } }],
+      households: [{ household_id: 'ui-integrity-house', name: 'Synthetic household' }],
+      folders: ['Khảo sát chung']
+    };
+    value.snapshot_manifest = await store.createSnapshotIntegrityManifest(value);
+    value.media_manifest = await store.createMediaIntegrityReport(value);
+    value.households[0].name = 'Tampered household';
+    return value;
+  });
+  await page.locator('#restore-file').setInputFiles({
+    name: 'tampered-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup))
+  });
+  await expect(page.locator('#restore-status')).toContainText('Manifest SHA-256 toàn snapshot không hợp lệ');
+  await expect(page.locator('#restore-confirm')).toBeDisabled();
+  await expect(page.locator('#restore-start')).toBeDisabled();
+});
+
+test('restore file preflight accepts a valid backup only after both manifests verify', async ({ page }) => {
+  await page.goto('/migration-console.html');
+  const backup = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const value = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'ui-valid-record', thumb: 'data:image/png;base64,QUJD' }],
+      households: [{ household_id: 'ui-valid-house', name: 'Synthetic household' }],
+      folders: ['Khảo sát chung']
+    };
+    value.snapshot_manifest = await store.createSnapshotIntegrityManifest(value);
+    value.media_manifest = await store.createMediaIntegrityReport(value);
+    return value;
+  });
+  await page.locator('#restore-file').setInputFiles({
+    name: 'valid-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup))
+  });
+  await expect(page.locator('#restore-status')).toContainText('Đã kiểm tra SHA-256 dữ liệu và ảnh');
+  await expect(page.locator('#restore-confirm')).toBeEnabled();
+  await expect(page.locator('#restore-start')).toBeDisabled();
+});
