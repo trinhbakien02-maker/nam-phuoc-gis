@@ -1,3 +1,5 @@
+import { getSnapshot, createMediaIntegrityReport, compareMediaManifests } from './indexeddb-store.js';
+
 /**
  * Read-only diagnostics for browser storage and backup readiness.
  * Never writes, clears, migrates or uploads project data.
@@ -46,16 +48,12 @@ export async function inspectStorageReadiness(options = {}) {
 
   if (typeof indexedDB !== 'undefined') {
     try {
-      const db = await openDatabase();
-      const tx = db.transaction(STORE_NAMES, 'readonly');
-      const done = transactionDone(tx);
-      const counts = await Promise.all(STORE_NAMES.filter(name => name !== 'meta')
-        .map(name => requestResult(tx.objectStore(name).count())));
-      await done;
-      db.close();
+      const snapshot = await getSnapshot();
       result.indexed_db.openable = true;
       result.indexed_db.counts = {
-        records: counts[0], households: counts[1], folders: counts[2]
+        records: snapshot.records.length,
+        households: snapshot.households.length,
+        folders: snapshot.folders.length
       };
     } catch (error) {
       result.indexed_db.error = error?.message || 'IndexedDB diagnostic failed';
@@ -106,13 +104,15 @@ export async function inspectPortableBackup(envelope) {
   if (!envelope || envelope.project !== 'NAM PHUOC 2027') report.errors.push('Sai mã dự án.');
   if (!['PHOTO-TO-GIS-1.5', 'PHOTO-TO-GIS-1.4'].includes(envelope?.schema)) report.errors.push('Schema backup không được hỗ trợ.');
   try {
-    const snapshot = normalizeSnapshot(envelope);
+    if (!Array.isArray(envelope.records) || !Array.isArray(envelope.households) || !Array.isArray(envelope.folders)) {
+      throw new TypeError('Backup phải có records, households và folders dạng mảng.');
+    }
+    const media = await createMediaIntegrityReport(envelope);
     report.counts = {
-      records: snapshot.records.length,
-      households: snapshot.households.length,
-      folders: snapshot.folders.length
+      records: envelope.records.length,
+      households: envelope.households.length,
+      folders: envelope.folders.length
     };
-    const media = await createMediaIntegrityReport(snapshot);
     report.media = media;
     const manifest = envelope.media_manifest;
     if (!manifest?.supported || !manifest?.ok) report.errors.push('Thiếu manifest SHA-256 hợp lệ trong file backup.');
