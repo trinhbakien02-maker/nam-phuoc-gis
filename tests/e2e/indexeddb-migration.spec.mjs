@@ -77,6 +77,32 @@ test('IndexedDB migration is idempotent and refuses a different source snapshot'
   expect(result.after.records.map(r => r.id)).toEqual(['same-id']);
 });
 
+test('migration aborts all queued writes when a record cannot be cloned', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = {
+      records: [
+        { id: 'queued-valid-record' },
+        { id: 'uncloneable-record', invalid: () => 'not structured-cloneable' }
+      ],
+      households: [{ household_id: 'queued-household' }],
+      folders: ['Queued folder']
+    };
+    let rejected = false;
+    let message = '';
+    try { await store.migrateLegacySnapshot(source); }
+    catch (error) { rejected = true; message = error.name; }
+    const saved = await store.getSnapshot();
+    return { rejected, message, saved };
+  });
+  expect(result.rejected).toBe(true);
+  expect(result.message).toBe('DataCloneError');
+  expect(result.saved.records).toHaveLength(0);
+  expect(result.saved.households).toHaveLength(0);
+  expect(result.saved.folders).toHaveLength(0);
+});
+
 test('IndexedDB migration rejects malformed legacy data before writing', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {
