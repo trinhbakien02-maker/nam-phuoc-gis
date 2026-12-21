@@ -23,3 +23,11 @@ Exercise the local-first storage foundation against practical field conditions b
 ## Acceptance
 
 The CI pipeline must pass both `node-tests` and `postgres-schema` for the feature-branch commit. Before field deployment, additionally test on the actual iOS/Android devices and browsers used by survey teams, verify backup restore on a separate device, and obtain approval for data protection, access control and hosting arrangements.
+
+
+### C.7.2 — Media restore preflight safety
+
+- Extended the media backup E2E scenario to attempt restoring a tampered image payload into an empty media store.
+- The restore must reject the backup before any write occurs; the media store must remain empty.
+- The valid backup is then restored and verified, and a second restore into the now non-empty media store must be refused.
+- This test uses generated synthetic image bytes only. It does not test physical storage failure or cross-device hardware compatibility.
