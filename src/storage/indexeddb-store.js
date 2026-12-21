@@ -214,6 +214,78 @@ export function compareSnapshots(expectedInput, actualInput) {
   };
 }
 
+function hasGpsPair(value) {
+  return value && Number.isFinite(value.lat) && Number.isFinite(value.lon);
+}
+
+export function createMigrationAcceptanceReport(expectedInput, actualInput) {
+  const expected = normalizeSnapshot(expectedInput);
+  const actual = normalizeSnapshot(actualInput);
+  const comparison = compareSnapshots(expected, actual);
+  const summarize = snapshot => {
+    const householdIds = new Set(snapshot.households.map(h => h.household_id));
+    const recordsWithExifGps = snapshot.records.filter(r => hasGpsPair(r.exif)).length;
+    const recordsWithDeviceGps = snapshot.records.filter(r => hasGpsPair(r.device)).length;
+    const recordsWithSelectedGps = snapshot.records.filter(r =>
+      (Number.isFinite(r.lat) && Number.isFinite(r.lon)) ||
+      hasGpsPair(r.selectedGps) || hasGpsPair(r.selected_gps)
+    ).length;
+    const recordsWithThumbnail = snapshot.records.filter(r =>
+      typeof r.thumb === 'string' && r.thumb.startsWith('data:image/')
+    ).length;
+    const recordsLinkedToHousehold = snapshot.records.filter(r =>
+      typeof r.householdId === 'string' && householdIds.has(r.householdId)
+    ).length;
+    const recordsWithDanglingHousehold = snapshot.records.filter(r =>
+      typeof r.householdId === 'string' && r.householdId && !householdIds.has(r.householdId)
+    ).length;
+    return {
+      records: snapshot.records.length,
+      households: snapshot.households.length,
+      folders: snapshot.folders.length,
+      recordsWithExifGps,
+      recordsWithDeviceGps,
+      recordsWithSelectedGps,
+      recordsWithThumbnail,
+      recordsLinkedToHousehold,
+      recordsWithDanglingHousehold,
+      householdsWithRiskReview: snapshot.households.filter(h => !!h.risk_review).length,
+      householdsWithPriorityAssessment: snapshot.households.filter(h => !!h.priority_assessment).length,
+      householdsWithPriorityDraft: snapshot.households.filter(h =>
+        h.priority_assessment?.status === 'draft'
+      ).length,
+      coordinateReviewHistoryEntries: snapshot.records.reduce((sum, r) =>
+        sum + (Array.isArray(r.coordinateReviewHistory) ? r.coordinateReviewHistory.length : 0), 0)
+    };
+  };
+  const expectedSummary = summarize(expected);
+  const actualSummary = summarize(actual);
+  const categories = ['records','households','folders','recordsWithExifGps','recordsWithDeviceGps',
+    'recordsWithSelectedGps','recordsWithThumbnail','recordsLinkedToHousehold',
+    'recordsWithDanglingHousehold','householdsWithRiskReview','householdsWithPriorityAssessment',
+    'householdsWithPriorityDraft','coordinateReviewHistoryEntries'];
+  const summaryDifferences = categories.filter(key => expectedSummary[key] !== actualSummary[key])
+    .map(key => ({ field: key, expected: expectedSummary[key], actual: actualSummary[key] }));
+  return {
+    passed: comparison.ok && summaryDifferences.length === 0,
+    generated_at: new Date().toISOString(),
+    expected: expectedSummary,
+    actual: actualSummary,
+    summary_differences: summaryDifferences,
+    entity_comparison: {
+      records: comparison.records,
+      households: comparison.households,
+      folders: comparison.folders
+    },
+    fingerprints: {
+      expected: comparison.expected_fingerprint,
+      actual: comparison.actual_fingerprint,
+      algorithm: 'dual-32-bit-FNV-1a',
+      note: 'Fingerprint phát hiện thay đổi ngoài ý muốn; không phải chữ ký mật mã hoặc checksum SHA-256.'
+    }
+  };
+}
+
 export async function writeMigrationVerification(status) {
   const db = await openDatabase();
   try {
