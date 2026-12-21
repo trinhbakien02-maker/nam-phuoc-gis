@@ -101,7 +101,14 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <div id="outbox-list" class="details"></div>
 </section>
 <section class="panel">
-<h2>07 / Media Assets · Kho ảnh Blob</h2>
+<h2>07 / Conflict Review · Đối soát đồng bộ</h2>
+<p class="note">Hiển thị xung đột phiên bản đã được ghi nhận. Chỉ người vận hành mới được chọn giữ bản cục bộ, nhận bản máy chủ hoặc nhập bản hợp nhất. Không tự động ghi đè hay tự hợp nhất trường dữ liệu.</p>
+<div class="actions"><button id="conflict-refresh" class="secondary">Đọc xung đột chưa xử lý</button></div>
+<p id="conflict-status" class="note" role="status" aria-live="polite">Chưa đọc danh sách xung đột.</p>
+<div id="conflict-list" class="details"></div>
+</section>
+<section class="panel">
+<h2>08 / Media Assets · Kho ảnh Blob</h2>
 <p class="note">Kho ảnh thử nghiệm trong IndexedDB V3. Chức năng chỉ đọc thống kê, metadata và xác minh SHA-256; chưa thay đổi ảnh thumbnail gốc trong LocalStorage hoặc hồ sơ khảo sát.</p>
 <div class="actions"><button id="media-refresh" class="secondary">Kiểm tra kho ảnh</button></div>
 <p id="media-status" class="note" role="status" aria-live="polite">Chưa kiểm tra kho ảnh.</p>
@@ -145,6 +152,7 @@ import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/st
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
 import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
 import { getMediaStorageSummary, listMediaAssets, verifyMediaAssets, createMediaBackupEnvelope, inspectMediaBackupEnvelope, restoreMediaBackupToEmptyStore, createMediaLinkageReport } from './src/storage/media-assets.js';
+import { listUnresolvedConflicts, resolveRemoteConflict } from './src/storage/conflict-resolution.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -355,6 +363,54 @@ $('restore-start').addEventListener('click', async () => {
     $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
     $('restore-confirm').checked = false;
   }
+});
+$('conflict-refresh').addEventListener('click', async () => {
+  $('conflict-status').textContent = 'Đang đọc các xung đột cần người vận hành xử lý…';
+  $('conflict-list').replaceChildren();
+  try {
+    const conflicts = await listUnresolvedConflicts();
+    if (!conflicts.length) { $('conflict-status').textContent = 'Không có xung đột đang chờ xử lý trên thiết bị này.'; return; }
+    $('conflict-status').textContent = conflicts.length + ' xung đột cần quyết định thủ công.';
+    for (const conflict of conflicts) {
+      const card = document.createElement('div');
+      card.style.gridColumn = '1 / -1'; card.style.padding = '14px';
+      card.style.border = '1px solid var(--line)'; card.style.borderRadius = '12px';
+      const title = document.createElement('strong');
+      title.textContent = conflict.entity_type + ' · ' + conflict.entity_id;
+      const meta = document.createElement('p'); meta.className = 'note';
+      meta.textContent = 'Base revision: ' + conflict.base_revision + ' · Local: ' +
+        conflict.local_revision + ' · Server: ' + conflict.server_revision;
+      const versions = document.createElement('pre'); versions.className = 'mono';
+      versions.style.whiteSpace = 'pre-wrap'; versions.style.overflowWrap = 'anywhere';
+      versions.textContent = JSON.stringify({ local: conflict.local_payload, remote: conflict.remote_payload }, null, 2);
+      const select = document.createElement('select');
+      for (const [value, label] of [['keep_local','Giữ bản cục bộ'],['accept_remote','Nhận bản máy chủ'],['manual_merge','Nhập bản hợp nhất']]) {
+        const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
+      }
+      const manual = document.createElement('textarea');
+      manual.placeholder = 'Chỉ dùng khi chọn nhập bản hợp nhất: dán JSON đầy đủ của hồ sơ đã được rà soát.';
+      manual.rows = 5; manual.style.width = '100%'; manual.style.marginTop = '8px';
+      const key = document.createElement('input'); key.placeholder = 'Idempotency key mới (bắt buộc nếu giữ/hợp nhất bản cục bộ)';
+      key.style.width = '100%'; key.style.marginTop = '8px';
+      const button = document.createElement('button'); button.textContent = 'Xác nhận quyết định';
+      button.style.marginTop = '8px';
+      const result = document.createElement('p'); result.className = 'note'; result.setAttribute('role','status');
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const strategy = select.value;
+          const args = { change_id: conflict.change_id, strategy };
+          if (strategy !== 'accept_remote') args.idempotency_key = key.value.trim();
+          if (strategy === 'manual_merge') args.merged_entity = JSON.parse(manual.value);
+          const outcome = await resolveRemoteConflict(args);
+          result.textContent = 'Đã xử lý: ' + outcome.status + '. Đọc lại danh sách để xác nhận.';
+          card.style.opacity = '.65';
+        } catch (error) { result.textContent = 'Chưa xử lý: ' + error.message; button.disabled = false; }
+      });
+      card.append(title, meta, versions, select, manual, key, button, result);
+      $('conflict-list').append(card);
+    }
+  } catch (error) { $('conflict-status').textContent = 'Lỗi đọc xung đột: ' + error.message; }
 });
 $('media-refresh').addEventListener('click', async () => {
   $('media-status').textContent = 'Đang đọc metadata kho ảnh…';
