@@ -98,3 +98,18 @@ export async function getSyncReadiness() {
     note: 'No server transport is configured by this local-only foundation.'
   };
 }
+
+
+/** Explicitly re-queue failed changes; conflicts and synced/resolved items are never retried. */
+export async function requeueFailedChanges({ limit = 20 } = {}) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit must be 1..100.');
+  const failed = (await listOfflineChanges()).filter(row =>
+    row.project_id === PROJECT_ID && row.status === 'failed').slice(0, limit);
+  const results = [];
+  for (const change of failed) {
+    const updated = await updateOfflineChangeState(change.change_id, 'pending');
+    results.push({ change_id: change.change_id, status: updated.status,
+      idempotency_key: updated.idempotency_key });
+  }
+  return { selected: failed.length, requeued: results.length, results };
+}
