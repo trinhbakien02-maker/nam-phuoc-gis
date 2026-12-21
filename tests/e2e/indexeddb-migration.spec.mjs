@@ -195,6 +195,26 @@ test('migration preflight is read-only and reports source integrity, image size 
   expect(result.unchanged).toBe(true);
 });
 
+test('migration preflight blocks a missing legacy records source but accepts an explicitly empty source', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { createMigrationPreview } = await import('/src/storage/migration-preview.js');
+    const missing = await createMigrationPreview({
+      storage: { getItem: () => null },
+      estimate: async () => ({})
+    });
+    const empty = await createMigrationPreview({
+      storage: { getItem: key => key === 'np27_gis_v12' ? '[]' : null },
+      estimate: async () => ({})
+    });
+    return { missing, empty };
+  });
+  expect(result.missing.ready_for_operator_review).toBe(false);
+  expect(result.missing.validation.missingRecordsSource).toBe(1);
+  expect(result.empty.ready_for_operator_review).toBe(true);
+  expect(result.empty.validation.missingRecordsSource).toBe(0);
+});
+
 test('migration preflight blocks malformed data and duplicate identities', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {
