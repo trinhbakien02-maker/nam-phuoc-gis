@@ -517,3 +517,68 @@ test('portable backup restore requires export-time SHA-256 manifest', async ({ p
   expect(result.outcome.target_untouched).toBe(true);
   expect(result.target.records).toHaveLength(0);
 });
+
+
+test('portable backup restore verifies a multi-megabyte image payload', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const bytes = new Uint8Array(4 * 1024 * 1024);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+    }
+    const encoded = btoa(binary);
+    const source = {
+      records: [{ id: 'large-photo', thumb: 'data:image/jpeg;base64,' + encoded }],
+      households: [], folders: []
+    };
+    const backup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...source,
+      media_manifest: await store.createMediaIntegrityReport(source)
+    };
+    const outcome = await store.restoreBackupToEmptyDatabase(backup);
+    return {
+      status: outcome.status,
+      media: outcome.media_verification,
+      storedLength: (await store.getSnapshot()).records[0]?.thumb?.length
+    };
+  });
+  expect(result.status).toBe('restored_verified');
+  expect(result.media.ok).toBe(true);
+  expect(result.media.expected_total_bytes).toBe(4 * 1024 * 1024);
+  expect(result.storedLength).toBeGreaterThan(5 * 1024 * 1024);
+});
+
+test('restore transaction abort leaves no partial records or restore marker', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const backup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'would-be-partial' }, { id: 'clone-error', unsupported: () => 'not cloneable' }],
+      households: [{ household_id: 'would-be-household' }], folders: ['Khảo sát chung']
+    };
+    backup.media_manifest = await store.createMediaIntegrityReport(backup);
+    let rejected = false;
+    try { await store.restoreBackupToEmptyDatabase(backup); }
+    catch (error) { rejected = error.name === 'DataCloneError'; }
+    const snapshot = await store.getSnapshot();
+    const db = await store.openDatabase();
+    const tx = db.transaction(['meta'], 'readonly');
+    const marker = await new Promise((resolve, reject) => {
+      const request = tx.objectStore('meta').get('portable-backup-restore');
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return { rejected, snapshot, marker };
+  });
+  expect(result.rejected).toBe(true);
+  expect(result.snapshot.records).toHaveLength(0);
+  expect(result.snapshot.households).toHaveLength(0);
+  expect(result.snapshot.folders).toHaveLength(0);
+  expect(result.marker).toBeNull();
+});
