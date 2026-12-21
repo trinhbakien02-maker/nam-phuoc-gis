@@ -53,3 +53,15 @@ Before production adoption, implement an explicit dual-write/cutover plan, test 
 - This module is deliberately not wired into the production-facing PHOTO-TO-GIS UI. Existing LocalStorage workflows remain the active app path until a separately reviewed dual-write and reconciliation phase is complete.
 - Folder persistence, media Blob extraction, service-worker caching, automatic retry, remote sync and cross-device conflict resolution remain out of scope.
 - Automated tests cover atomic entity/outbox writes, stale revision refusal and validation.
+
+
+## Sprint C.3 — Blob Media Assets (IndexedDB v3)
+
+- IndexedDB advances from version 2 to 3 and adds `media_assets` with indexes by record ID and SHA-256. Existing records, households, folders, metadata and outbox stores are preserved.
+- Added `src/storage/media-assets.js` to store image Blobs with project ID, record ID, MIME type, byte size, SHA-256, source and verification metadata.
+- Supports controlled ingestion from supported base64 image data URLs, without mutating the source survey record or removing its original thumbnail.
+- Read operations can recompute SHA-256 and compare byte size/MIME metadata. A per-record verification report is available.
+- Migration Console includes read-only media count/size and integrity checks.
+- Tests cover Blob storage, SHA-256 verification, legacy data URL ingestion without source mutation, invalid/duplicate media rejection, and v2-to-v3 upgrade preserving existing record and outbox entries.
+- This is not yet a full migration of existing thumbnails, and the PHOTO-TO-GIS capture/edit UI still follows its legacy storage path. No image bytes are uploaded to GitHub or a server.
+- Next acceptance phase must add an export/restore media manifest for Blob assets, compare record-to-media references, test quota failure/transaction abort and real mobile browsers before any UI cutover.
