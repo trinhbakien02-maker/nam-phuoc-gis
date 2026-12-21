@@ -55,7 +55,7 @@ test('operator can keep local after conflict; original conflict is retained and 
   expect(result.entity.entity.title).toBe('Local title');
   expect(result.entity.revision).toBe(9);
   expect(result.rows).toHaveLength(2);
-  expect(result.rows[0].status).toBe('conflict');
+  expect(result.rows[0].status).toBe('resolved');
   expect(result.rows[0].resolution).toBe('keep_local');
   expect(result.rows[1].status).toBe('pending');
   expect(result.rows[1].base_revision).toBe(8);
@@ -87,7 +87,7 @@ test('operator can accept remote snapshot without creating an outgoing change', 
   expect(result.entity.entity.household_code).toBe('REMOTE');
   expect(result.entity.revision).toBe(3);
   expect(result.rows).toHaveLength(1);
-  expect(result.rows[0].status).toBe('conflict');
+  expect(result.rows[0].status).toBe('resolved');
   expect(result.rows[0].resolution).toBe('accept_remote');
 });
 
