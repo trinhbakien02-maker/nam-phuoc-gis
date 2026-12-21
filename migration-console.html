@@ -106,6 +106,13 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <div class="actions"><button id="media-refresh" class="secondary">Kiểm tra kho ảnh</button></div>
 <p id="media-status" class="note" role="status" aria-live="polite">Chưa kiểm tra kho ảnh.</p>
 <div class="grid" id="media-metrics"></div>
+<div class="actions">
+<button id="media-backup" class="secondary">Tạo file backup kho ảnh</button>
+<input id="media-backup-file" type="file" accept="application/json,.json">
+<button id="media-backup-inspect" class="secondary">Kiểm tra manifest file</button>
+</div>
+<p id="media-backup-status" class="note" role="status" aria-live="polite">Backup ảnh chưa được tạo hoặc kiểm tra.</p>
+<pre id="media-backup-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
 <label for="media-record-id">Mã bản ghi để đối chiếu ảnh</label>
 <input id="media-record-id" type="text" placeholder="Nhập record ID">
 <div class="actions"><button id="media-verify" class="secondary">Xác minh ảnh theo record ID</button></div>
@@ -135,7 +142,7 @@ import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigratio
 import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
 import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
-import { getMediaStorageSummary, listMediaAssets, verifyMediaAssets } from './src/storage/media-assets.js';
+import { getMediaStorageSummary, listMediaAssets, verifyMediaAssets, createMediaBackupEnvelope, inspectMediaBackupEnvelope, restoreMediaBackupToEmptyStore, createMediaLinkageReport } from './src/storage/media-assets.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -364,6 +371,38 @@ $('media-refresh').addEventListener('click', async () => {
     }
     $('media-status').textContent = 'Đã đọc metadata. Nội dung Blob không được tải lên hoặc thay đổi.';
   } catch (error) { $('media-status').textContent = 'Lỗi đọc kho ảnh: ' + error.message; }
+});
+$('media-backup').addEventListener('click', async () => {
+  $('media-backup-status').textContent = 'Đang kiểm tra và đóng gói ảnh cùng manifest SHA-256…';
+  try {
+    const envelope = await createMediaBackupEnvelope();
+    const blob = new Blob([JSON.stringify(envelope)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url; link.download = 'nam-phuoc-2027-media-backup.json';
+    link.click(); URL.revokeObjectURL(url);
+    $('media-backup-report').style.display = 'block';
+    $('media-backup-report').textContent = JSON.stringify({
+      project: envelope.project, schema: envelope.schema,
+      media_count: envelope.media_count, total_bytes: envelope.total_bytes,
+      manifest: envelope.manifest
+    }, null, 2);
+    $('media-backup-status').textContent = 'Đã tạo backup. Hãy lưu file tại nơi bảo mật; file có thể chứa ảnh và dữ liệu riêng tư.';
+  } catch (error) { $('media-backup-status').textContent = 'Không thể tạo backup: ' + error.message; }
+});
+$('media-backup-inspect').addEventListener('click', async () => {
+  const file = $('media-backup-file').files?.[0];
+  if (!file) { $('media-backup-status').textContent = 'Chọn file backup trước.'; return; }
+  $('media-backup-status').textContent = 'Đang xác minh manifest và SHA-256; chưa ghi dữ liệu.';
+  try {
+    const envelope = JSON.parse(await file.text());
+    const report = await inspectMediaBackupEnvelope(envelope);
+    $('media-backup-report').style.display = 'block';
+    $('media-backup-report').textContent = JSON.stringify(report, null, 2);
+    $('media-backup-status').textContent = report.ok
+      ? 'Backup hợp lệ về cấu trúc và checksum. Chưa thực hiện phục hồi.'
+      : 'Backup KHÔNG ĐẠT xác minh. Không phục hồi file này.';
+  } catch (error) { $('media-backup-status').textContent = 'File không hợp lệ: ' + error.message; }
 });
 $('media-verify').addEventListener('click', async () => {
   const recordId = $('media-record-id').value.trim();
