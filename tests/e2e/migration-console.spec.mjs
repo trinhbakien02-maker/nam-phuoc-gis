@@ -203,3 +203,55 @@ test('restore file preflight accepts a valid backup only after both manifests ve
   await expect(page.locator('#restore-confirm')).toBeEnabled();
   await expect(page.locator('#restore-start')).toBeDisabled();
 });
+
+
+test('operator-confirmed restore writes a valid portable snapshot and verifies its contents', async ({ page }) => {
+  await page.goto('/migration-console.html');
+  await page.evaluate(async () => {
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase('nam-phuoc-2027-gis');
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('Database deletion blocked'));
+    });
+  });
+  const backup = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const value = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{
+        id: 'console-restore-record',
+        householdId: 'console-restore-house',
+        surveyData: { flood_depth_cm: 35, water_level_m: 1.2, water_level_datum: 'road_surface' }
+      }],
+      households: [{
+        household_id: 'console-restore-house',
+        household_code: 'NP-RESTORE-01',
+        display_name: 'Synthetic restore household'
+      }],
+      folders: ['Khảo sát chung']
+    };
+    value.snapshot_manifest = await store.createSnapshotIntegrityManifest(value);
+    value.media_manifest = await store.createMediaIntegrityReport(value);
+    return value;
+  });
+  await page.locator('#restore-file').setInputFiles({
+    name: 'verified-restore.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup))
+  });
+  await expect(page.locator('#restore-status')).toContainText('Đã kiểm tra SHA-256 dữ liệu và ảnh');
+  await page.locator('#restore-confirm').check();
+  await expect(page.locator('#restore-start')).toBeEnabled();
+  await page.locator('#restore-start').click();
+  await expect(page.locator('#restore-status')).toContainText('restored_verified');
+  const snapshot = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    return store.getSnapshot();
+  });
+  expect(snapshot.records).toHaveLength(1);
+  expect(snapshot.records[0].surveyData.flood_depth_cm).toBe(35);
+  expect(snapshot.households).toHaveLength(1);
+  expect(snapshot.households[0].household_code).toBe('NP-RESTORE-01');
+  expect(snapshot.folders).toContain('Khảo sát chung');
+});
