@@ -1,5 +1,5 @@
 const DB_NAME = 'nam-phuoc-2027-gis';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAMES = ['records', 'households', 'folders', 'meta'];
 
 function requestResult(request) {
@@ -30,6 +30,11 @@ export function openDatabase() {
       if (!db.objectStoreNames.contains('households')) db.createObjectStore('households', { keyPath: 'household_id' });
       if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'name' });
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('outbox')) {
+        const outbox = db.createObjectStore('outbox', { keyPath: 'change_id' });
+        outbox.createIndex('idempotency_key', 'idempotency_key', { unique: true });
+        outbox.createIndex('status_created_at', ['status', 'created_at']);
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('Không thể mở cơ sở dữ liệu.'));
