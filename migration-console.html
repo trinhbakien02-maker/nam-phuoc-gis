@@ -58,7 +58,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <p id="backup-check" class="note" role="status" aria-live="polite">Chưa chọn file backup.</p>
 <label style="display:block;margin-top:14px"><input id="operator-confirm" type="checkbox" disabled> Tôi đã tải và kiểm tra file backup JSON, xác nhận đây là dữ liệu của dự án và đồng ý sao chép sang IndexedDB.</label>
 <div class="actions"><button id="migrate" disabled>Sao chép sang IndexedDB và đối chiếu</button></div>
-<div id="migration-result" class="note" role="status" aria-live="polite"></div>
+<div id="migration-result" class="note" role="status" aria-live="polite"></div>\n<pre id="acceptance-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none" aria-label="Báo cáo nghiệm thu migration"></pre>
 <div class="warning danger">Không có rollback tự động. Nếu đối chiếu lỗi, giữ nguyên cả localStorage và IndexedDB để kiểm tra thủ công. Không xóa dữ liệu nguồn.</div>
 </section>
 <section class="panel">
@@ -71,7 +71,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 </main>
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
-import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots } from './src/storage/indexeddb-store.js';
+import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport } from './src/storage/indexeddb-store.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -197,6 +197,14 @@ $('migrate').addEventListener('click', async () => {
     $('migration-result').textContent = result.status === 'verified'
       ? 'ĐÃ ĐỐI CHIẾU: IndexedDB khớp hoàn toàn với backup và nguồn. localStorage chưa bị thay đổi.'
       : 'KẾT QUẢ: ' + result.status + '. ' + (result.migration?.reason || result.recovery || 'Cần rà soát thủ công.');
+    if (result.verification) {
+      const acceptance = createMigrationAcceptanceReport(freshPreview.snapshot, await getSnapshot());
+      $('acceptance-report').style.display = 'block';
+      $('acceptance-report').textContent = JSON.stringify(acceptance, null, 2);
+      $('migration-result').textContent += acceptance.passed
+        ? ' Báo cáo nghiệm thu: ĐẠT.'
+        : ' Báo cáo nghiệm thu: KHÔNG ĐẠT; xem danh sách sai khác.';
+    }
     if (result.verification) {
       $('migration-result').textContent += ' Records: ' + result.verification.record_count_actual + '/' + result.verification.record_count_expected +
         '; households: ' + result.verification.household_count_actual + '/' + result.verification.household_count_expected +
