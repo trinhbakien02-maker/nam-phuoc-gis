@@ -112,6 +112,8 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <button id="media-backup-inspect" class="secondary">Kiểm tra manifest file</button>
 </div>
 <p id="media-backup-status" class="note" role="status" aria-live="polite">Backup ảnh chưa được tạo hoặc kiểm tra.</p>
+<label style="display:block;margin-top:12px"><input id="media-restore-confirm" type="checkbox"> Tôi hiểu rằng phục hồi chỉ được phép khi kho media đích hoàn toàn trống.</label>
+<div class="actions"><button id="media-restore" class="secondary">Phục hồi file backup vào kho trống</button><button id="media-linkage" class="secondary">Đối chiếu liên kết hồ sơ – ảnh</button></div>
 <pre id="media-backup-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
 <label for="media-record-id">Mã bản ghi để đối chiếu ảnh</label>
 <input id="media-record-id" type="text" placeholder="Nhập record ID">
@@ -403,6 +405,35 @@ $('media-backup-inspect').addEventListener('click', async () => {
       ? 'Backup hợp lệ về cấu trúc và checksum. Chưa thực hiện phục hồi.'
       : 'Backup KHÔNG ĐẠT xác minh. Không phục hồi file này.';
   } catch (error) { $('media-backup-status').textContent = 'File không hợp lệ: ' + error.message; }
+});
+$('media-restore').addEventListener('click', async () => {
+  const file = $('media-backup-file').files?.[0];
+  if (!file || !$('media-restore-confirm').checked) {
+    $('media-backup-status').textContent = 'Chọn file backup và xác nhận trước khi phục hồi.';
+    return;
+  }
+  $('media-backup-status').textContent = 'Đang xác minh file trước khi phục hồi…';
+  try {
+    const envelope = JSON.parse(await file.text());
+    const report = await inspectMediaBackupEnvelope(envelope);
+    if (!report.ok) throw new Error('Checksum/manifest không đạt; từ chối phục hồi.');
+    const restored = await restoreMediaBackupToEmptyStore(envelope);
+    $('media-backup-report').style.display = 'block';
+    $('media-backup-report').textContent = JSON.stringify(restored, null, 2);
+    $('media-backup-status').textContent = 'Đã phục hồi và xác minh checksum. Không thay đổi hồ sơ khảo sát.';
+  } catch (error) { $('media-backup-status').textContent = 'Phục hồi bị từ chối/thất bại: ' + error.message; }
+});
+$('media-linkage').addEventListener('click', async () => {
+  $('media-status').textContent = 'Đang đối chiếu mã liên kết; không tự ghép ảnh theo vị trí hoặc khoảng cách.';
+  try {
+    const snapshot = await getSnapshot();
+    const report = await createMediaLinkageReport(snapshot.records);
+    $('media-report').style.display = 'block';
+    $('media-report').textContent = JSON.stringify(report, null, 2);
+    $('media-status').textContent = report.ok
+      ? 'Không phát hiện ảnh mồ côi hoặc ID ảnh trùng.'
+      : 'Có liên kết cần rà soát. Báo cáo không tự sửa hoặc ghép dữ liệu.';
+  } catch (error) { $('media-status').textContent = 'Không thể đối chiếu: ' + error.message; }
 });
 $('media-verify').addEventListener('click', async () => {
   const recordId = $('media-record-id').value.trim();
