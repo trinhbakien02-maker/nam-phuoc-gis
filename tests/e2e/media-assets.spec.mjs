@@ -111,3 +111,61 @@ test('IndexedDB v2 outbox and existing records survive upgrade to media-assets v
   expect(result.change.idempotency_key).toBe('v2-idem');
   expect(result.count).toBe(1);
 });
+
+
+test('portable media manifest validates SHA-256 and restores only into an empty store', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const media = await import('/src/storage/media-assets.js');
+    await media.storeMediaAsset({
+      record_id: 'backup-record', blob: new Blob(['backup image bytes'], { type: 'image/webp' }),
+      media_id: 'backup-media'
+    });
+    const envelope = await media.createMediaBackupEnvelope();
+    const inspected = await media.inspectMediaBackupEnvelope(envelope);
+    const tampered = structuredClone(envelope);
+    tampered.assets[0].data_url = 'data:image/webp;base64,VEFNRVJFRA==';
+    const tamperedReport = await media.inspectMediaBackupEnvelope(tampered);
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('nam-phuoc-2027-gis');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.deleteDatabase('nam-phuoc-2027-gis');
+      req.onsuccess = resolve; req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('delete blocked'));
+    });
+    const restored = await media.restoreMediaBackupToEmptyStore(envelope);
+    let refused = false;
+    try { await media.restoreMediaBackupToEmptyStore(envelope); } catch { refused = true; }
+    const asset = await media.getMediaAsset('backup-media');
+    return { inspected, tamperedReport, restored, refused, integrity: asset.integrity.ok };
+  });
+  expect(result.inspected.ok).toBe(true);
+  expect(result.tamperedReport.ok).toBe(false);
+  expect(result.restored.status).toBe('restored_and_verified');
+  expect(result.refused).toBe(true);
+  expect(result.integrity).toBe(true);
+});
+
+test('media linkage audit reports dangling assets and legacy thumbnails not yet copied', async ({ page }) => {
+  await page.goto('/');
+  const report = await page.evaluate(async () => {
+    const media = await import('/src/storage/media-assets.js');
+    await media.storeMediaAsset({
+      record_id: 'orphan-record', blob: new Blob(['orphan'], { type: 'image/png' }), media_id: 'orphan-media'
+    });
+    await media.storeMediaAsset({
+      record_id: 'record-with-blob', blob: new Blob(['present'], { type: 'image/png' }), media_id: 'present-media'
+    });
+    return media.createMediaLinkageReport([
+      { id: 'record-with-blob' },
+      { id: 'legacy-only', thumb: 'data:image/png;base64,QUJD' }
+    ]);
+  });
+  expect(report.dangling_assets).toEqual([{ media_id: 'orphan-media', record_id: 'orphan-record' }]);
+  expect(report.legacy_thumbnails_without_blob).toEqual(['legacy-only']);
+  expect(report.ok).toBe(false);
+});
