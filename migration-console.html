@@ -195,10 +195,12 @@ $('migrate').addEventListener('click', async () => {
     $('migration-result').textContent = 'Đang sao chép và đối chiếu. Không đóng tab…';
     const result = await migrateAndVerifySnapshot(freshPreview.snapshot, verifiedBackup);
     $('migration-result').textContent = result.status === 'verified'
-      ? 'ĐÃ ĐỐI CHIẾU: IndexedDB khớp hoàn toàn với backup và nguồn. localStorage chưa bị thay đổi.'
+      ? 'ĐÃ ĐỐI CHIẾU: Dữ liệu và SHA-256 ảnh khớp với backup và nguồn. localStorage chưa bị thay đổi.'
       : 'KẾT QUẢ: ' + result.status + '. ' + (result.migration?.reason || result.recovery || 'Cần rà soát thủ công.');
     if (result.verification) {
       const acceptance = createMigrationAcceptanceReport(freshPreview.snapshot, await getSnapshot());
+      acceptance.media_sha256 = result.media_verification || { supported: false, ok: false, reason: 'Không có kết quả SHA-256.' };
+      acceptance.passed = acceptance.passed && acceptance.media_sha256.ok;
       $('acceptance-report').style.display = 'block';
       $('acceptance-report').textContent = JSON.stringify(acceptance, null, 2);
       $('migration-result').textContent += acceptance.passed
