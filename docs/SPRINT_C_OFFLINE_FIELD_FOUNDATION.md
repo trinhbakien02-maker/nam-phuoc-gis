@@ -91,3 +91,17 @@ Before production adoption, implement an explicit dual-write/cutover plan, test 
 - Migration Console has an operator review panel showing both snapshots and revisions; it does not resolve automatically.
 - E2E tests cover conflict recording without overwrite, keep-local, accept-remote, manual merge identity guard and outbox state.
 - Scope is local IndexedDB only. No server API, authentication, cross-device transport, automatic conflict detection or background sync is connected. A remote server adapter must call `recordRemoteConflict()` only after a trusted server response and must validate project membership/authorization before returning remote payloads.
+
+
+### Sprint C.6 — Bounded sync orchestration contract
+
+- Added `src/storage/sync-engine.js` as a transport-injected orchestration layer; it makes no network requests and contains no credentials.
+- `syncPendingChanges()` selects a bounded batch of pending changes, sends a stable envelope with project/entity identity, idempotency key, device ID, operation, base/local revisions and payload.
+- Accepted acknowledgements require an explicit non-negative server revision and mark the outbox entry synced.
+- Conflict responses require a remote entity snapshot and server revision; they are passed to the human-reviewed conflict workflow. The local entity is not overwritten.
+- Transport failures and malformed acknowledgements become failed/retryable outbox entries with a bounded error message.
+- `requeueFailedChanges()` explicitly requeues a bounded number of failed entries while preserving their idempotency keys. Conflict, synced and resolved entries are not retried.
+- `getSyncReadiness()` reports local queue counts and explicitly states that no transport is connected.
+- Tests cover batch limits, accepted acknowledgements, conflict handling, transport failure and retry with stable idempotency.
+- Not implemented: real server transport, authentication/session management, TLS endpoint, server-side idempotency store, server authorization, pull/download of remote changes, cursor pagination, cross-device polling, background sync or conflict-free merge.
+- No sync endpoint is configured and no household data is sent anywhere by this code.
