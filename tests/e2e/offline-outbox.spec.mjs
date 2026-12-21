@@ -70,14 +70,24 @@ test('outbox rejects invalid project, operation and malformed payload', async ({
 test('IndexedDB v1 data survives non-destructive upgrade to offline outbox v2', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {
-    const { openDatabase } = await import('/src/storage/indexeddb-store.js');
-    const db = await openDatabase();
-    const tx = db.transaction(['records'], 'readwrite');
+    const legacy = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('nam-phuoc-2027-gis', 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        db.createObjectStore('records', { keyPath: 'id' });
+        db.createObjectStore('households', { keyPath: 'household_id' });
+        db.createObjectStore('folders', { keyPath: 'name' });
+        db.createObjectStore('meta', { keyPath: 'key' });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = legacy.transaction(['records'], 'readwrite');
     tx.objectStore('records').put({ id: 'legacy-v1-record', value: 'preserve-me' });
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
-    db.close();
+    legacy.close();
     const outbox = await import('/src/storage/offline-outbox.js');
     await outbox.enqueueOfflineChange({
       idempotency_key: 'upgrade-check', entity_type: 'record',
