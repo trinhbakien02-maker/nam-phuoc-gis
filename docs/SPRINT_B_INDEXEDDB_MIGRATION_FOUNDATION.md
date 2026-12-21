@@ -104,3 +104,15 @@ Automated browser tests cover known SHA-256 bytes, changed image content, and th
 - Migration Console now presents a device diagnostics panel and a separate portable-backup check panel. Both are read-only; the existing explicit migration and restore actions remain separate.
 - Automated browser tests verify read-only behavior, IndexedDB access, matching SHA-256 manifest acceptance, tampered-image rejection and unsupported-project rejection.
 - A “ready” result is only a technical preflight, not fieldwork certification. Operators must still export a backup, verify the saved file, perform a restore drill on an empty test profile/device, and confirm the original source remains intact.
+
+
+## Sprint B.9 — Field Device Readiness
+
+- Added `src/field/device-readiness.js` for passive checks of secure context, camera API, geolocation API, permission state where exposed, EXIF parser availability, network state and IndexedDB support.
+- Passive inspection does not request camera or location permission and does not capture/store coordinates.
+- Explicit camera test requests video-only access, reports success and immediately stops all acquired tracks.
+- Explicit GPS test requests a fresh high-accuracy position and reports accuracy/timestamp only; it does not persist latitude/longitude or attach it to a household.
+- Added photo-storage planning from operator-supplied photos/day, average photo bytes, survey days and reserve percentage. This is a planning estimate, not a guarantee of available device capacity.
+- Migration Console has separate controls for passive inspection, camera test, GPS test and photo storage estimate.
+- Offline warning states that remote basemap/CDN assets may be unavailable. The application shell and full map workflow are not yet certified for offline operation; this check does not claim offline capability.
+- Automated tests cover passive permission behavior and estimate arithmetic/validation. Real device camera/GPS acceptance still requires manual testing on the target iOS/Android devices, browsers and HTTPS origin.
