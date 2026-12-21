@@ -454,6 +454,7 @@ test('portable backup restore refuses a non-empty IndexedDB target without overw
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
       records: [{ id: 'restore-new-record' }], households: [], folders: []
     };
+    backup.snapshot_manifest = await store.createSnapshotIntegrityManifest(backup);
     backup.media_manifest = await store.createMediaIntegrityReport(backup);
     const outcome = await store.restoreBackupToEmptyDatabase(backup);
     return { outcome, after: await store.getSnapshot() };
@@ -542,6 +543,7 @@ test('portable backup restore verifies a multi-megabyte image payload', async ({
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...source,
       media_manifest: await store.createMediaIntegrityReport(source)
     };
+    backup.snapshot_manifest = await store.createSnapshotIntegrityManifest(backup);
     const outcome = await store.restoreBackupToEmptyDatabase(backup);
     return {
       status: outcome.status,
@@ -564,6 +566,7 @@ test('restore transaction abort leaves no partial records or restore marker', as
       records: [{ id: 'would-be-partial' }, { id: 'clone-error', unsupported: () => 'not cloneable' }],
       households: [{ household_id: 'would-be-household' }], folders: ['Khảo sát chung']
     };
+    backup.snapshot_manifest = await store.createSnapshotIntegrityManifest(backup);
     backup.media_manifest = await store.createMediaIntegrityReport(backup);
     let rejected = false;
     try { await store.restoreBackupToEmptyDatabase(backup); }
