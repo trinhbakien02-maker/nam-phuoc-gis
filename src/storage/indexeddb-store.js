@@ -1,5 +1,5 @@
 const DB_NAME = 'nam-phuoc-2027-gis';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAMES = ['records', 'households', 'folders', 'meta'];
 
 function requestResult(request) {
@@ -34,6 +34,11 @@ export function openDatabase() {
         const outbox = db.createObjectStore('outbox', { keyPath: 'change_id' });
         outbox.createIndex('idempotency_key', 'idempotency_key', { unique: true });
         outbox.createIndex('status_created_at', ['status', 'created_at']);
+      }
+      if (!db.objectStoreNames.contains('media_assets')) {
+        const media = db.createObjectStore('media_assets', { keyPath: 'media_id' });
+        media.createIndex('record_id', 'record_id', { unique: false });
+        media.createIndex('sha256', 'sha256', { unique: false });
       }
     };
     request.onsuccess = () => resolve(request.result);
