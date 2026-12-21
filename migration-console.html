@@ -62,7 +62,19 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <div class="warning danger">Không có rollback tự động. Nếu đối chiếu lỗi, giữ nguyên cả localStorage và IndexedDB để kiểm tra thủ công. Không xóa dữ liệu nguồn.</div>
 </section>
 <section class="panel">
-<h2>04 / Phục hồi độc lập từ file backup</h2>
+<h2>04 / Storage Diagnostics · Kiểm tra thiết bị</h2>
+<p class="note">Kiểm tra chỉ đọc: khả năng lưu trữ, dung lượng origin, IndexedDB, localStorage và khả năng xác minh file backup. Không ghi, xóa, chuyển đổi hay tải dữ liệu lên máy chủ.</p>
+<div class="actions"><button id="run-diagnostics">Kiểm tra thiết bị</button></div>
+<p id="diagnostics-status" class="note" role="status" aria-live="polite">Chưa chạy kiểm tra.</p>
+<div class="grid" id="diagnostics-metrics" aria-live="polite"></div>
+<pre id="diagnostics-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+<label for="diagnostics-backup">Kiểm tra file backup độc lập (không phục hồi)</label>
+<input id="diagnostics-backup" type="file" accept="application/json,.json">
+<p id="diagnostics-backup-status" class="note" role="status" aria-live="polite">Chưa chọn file backup.</p>
+<pre id="diagnostics-backup-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+</section>
+<section class="panel">
+<h2>05 / Phục hồi độc lập từ file backup</h2>
 <p class="note">Dùng khi cần phục hồi trên thiết bị hoặc trình duyệt mới. Chức năng chỉ ghi vào IndexedDB trống; không cần localStorage nguồn và không ghi đè dữ liệu đích.</p>
 <input id="restore-file" type="file" accept="application/json,.json">
 <label style="display:block;margin-top:14px"><input id="restore-confirm" type="checkbox" disabled> Tôi đã chọn đúng file backup của dự án, hiểu rằng thao tác sẽ tạo dữ liệu trong IndexedDB trống và đồng ý phục hồi.</label>
@@ -82,6 +94,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
 import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
+import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -291,6 +304,55 @@ $('restore-start').addEventListener('click', async () => {
   } catch (error) {
     $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
     $('restore-confirm').checked = false;
+  }
+});
+$('run-diagnostics').addEventListener('click', async () => {
+  $('diagnostics-status').textContent = 'Đang kiểm tra các API và dung lượng…';
+  $('diagnostics-metrics').replaceChildren();
+  try {
+    const report = await inspectStorageReadiness();
+    const metrics = [
+      ['IndexedDB', report.indexed_db.openable ? 'Sẵn sàng đọc' : 'Không truy cập'],
+      ['Local storage', report.local_storage.readable ? 'Đọc được' : 'Không đọc được'],
+      ['Dung lượng đã dùng', report.quota.usage_percent === null ? 'Không rõ' : report.quota.usage_percent + '%'],
+      ['Dung lượng còn lại', report.quota.free_bytes === null ? 'Không rõ' : fmt(report.quota.free_bytes)],
+      ['SHA-256', report.capabilities.webCryptoSha256 ? 'Có hỗ trợ' : 'Không hỗ trợ'],
+      ['Secure context', report.capabilities.secureContext ? 'Có' : 'Không']
+    ];
+    for (const [label, value] of metrics) {
+      const item = document.createElement('div');
+      item.className = 'metric';
+      const strong = document.createElement('strong');
+      strong.textContent = value;
+      const span = document.createElement('span');
+      span.textContent = label;
+      item.append(strong, span);
+      $('diagnostics-metrics').append(item);
+    }
+    $('diagnostics-status').textContent = report.ready_for_fieldwork
+      ? 'Đạt các kiểm tra kỹ thuật cơ bản. Vẫn cần backup và thử phục hồi trước khảo sát.'
+      : 'Cần xử lý cảnh báo trước khi sử dụng thiết bị cho khảo sát.';
+    $('diagnostics-report').style.display = 'block';
+    $('diagnostics-report').textContent = JSON.stringify(report, null, 2);
+  } catch (error) {
+    $('diagnostics-status').textContent = 'Lỗi kiểm tra: ' + error.message;
+  }
+});
+$('diagnostics-backup').addEventListener('change', async event => {
+  $('diagnostics-backup-report').style.display = 'none';
+  const file = event.target.files?.[0];
+  if (!file) return;
+  $('diagnostics-backup-status').textContent = 'Đang kiểm tra file backup và manifest…';
+  try {
+    const envelope = JSON.parse(await file.text());
+    const report = await inspectPortableBackup(envelope);
+    $('diagnostics-backup-status').textContent = report.valid
+      ? 'BACKUP HỢP LỆ · Manifest SHA-256 khớp. Chưa thực hiện phục hồi.'
+      : 'BACKUP KHÔNG ĐẠT · ' + report.errors.join(' ');
+    $('diagnostics-backup-report').style.display = 'block';
+    $('diagnostics-backup-report').textContent = JSON.stringify(report, null, 2);
+  } catch (error) {
+    $('diagnostics-backup-status').textContent = 'Không đọc được file: ' + error.message;
   }
 });
 $('check-target').addEventListener('click', async () => {
