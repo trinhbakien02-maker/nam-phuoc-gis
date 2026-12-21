@@ -2,7 +2,7 @@ import { openDatabase } from './indexeddb-store.js';
 
 const ALLOWED_ENTITY_TYPES = new Set(['record', 'household', 'folder']);
 const ALLOWED_OPERATIONS = new Set(['create', 'update', 'archive', 'restore']);
-const ALLOWED_STATES = new Set(['pending', 'failed', 'conflict', 'synced']);
+const ALLOWED_STATES = new Set(['pending', 'failed', 'conflict', 'synced', 'resolved']);
 
 function transactionDone(tx) {
   return new Promise((resolve, reject) => {
@@ -91,10 +91,10 @@ export async function updateOfflineChangeState(changeId, nextState, details = {}
       await done.catch(() => {});
       throw new Error('Offline change not found.');
     }
-    if (current.status === 'synced' && nextState !== 'synced') {
+    if (['synced', 'resolved'].includes(current.status) && nextState !== current.status) {
       tx.abort();
       await done.catch(() => {});
-      throw new Error('A synced change is immutable.');
+      throw new Error('A synced or resolved change is immutable.');
     }
     if (current.status === 'conflict' && nextState === 'pending') {
       tx.abort();
@@ -121,7 +121,7 @@ export async function updateOfflineChangeState(changeId, nextState, details = {}
 
 export async function getOfflineQueueSummary() {
   const rows = await listOfflineChanges();
-  const summary = { total: rows.length, pending: 0, failed: 0, conflict: 0, synced: 0 };
+  const summary = { total: rows.length, pending: 0, failed: 0, conflict: 0, synced: 0, resolved: 0 };
   for (const row of rows) summary[row.status] = (summary[row.status] || 0) + 1;
   return summary;
 }
