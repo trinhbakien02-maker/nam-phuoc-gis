@@ -101,7 +101,18 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <div id="outbox-list" class="details"></div>
 </section>
 <section class="panel">
-<h2>07 / Phục hồi độc lập từ file backup</h2>
+<h2>07 / Media Assets · Kho ảnh Blob</h2>
+<p class="note">Kho ảnh thử nghiệm trong IndexedDB V3. Chức năng chỉ đọc thống kê, metadata và xác minh SHA-256; chưa thay đổi ảnh thumbnail gốc trong LocalStorage hoặc hồ sơ khảo sát.</p>
+<div class="actions"><button id="media-refresh" class="secondary">Kiểm tra kho ảnh</button></div>
+<p id="media-status" class="note" role="status" aria-live="polite">Chưa kiểm tra kho ảnh.</p>
+<div class="grid" id="media-metrics"></div>
+<label for="media-record-id">Mã bản ghi để đối chiếu ảnh</label>
+<input id="media-record-id" type="text" placeholder="Nhập record ID">
+<div class="actions"><button id="media-verify" class="secondary">Xác minh ảnh theo record ID</button></div>
+<pre id="media-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+</section>
+<section class="panel">
+<h2>08 / Phục hồi độc lập từ file backup</h2>
 <p class="note">Dùng khi cần phục hồi trên thiết bị hoặc trình duyệt mới. Chức năng chỉ ghi vào IndexedDB trống; không cần localStorage nguồn và không ghi đè dữ liệu đích.</p>
 <input id="restore-file" type="file" accept="application/json,.json">
 <label style="display:block;margin-top:14px"><input id="restore-confirm" type="checkbox" disabled> Tôi đã chọn đúng file backup của dự án, hiểu rằng thao tác sẽ tạo dữ liệu trong IndexedDB trống và đồng ý phục hồi.</label>
@@ -124,6 +135,7 @@ import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigratio
 import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
 import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
+import { getMediaStorageSummary, listMediaAssets, verifyMediaAssets } from './src/storage/media-assets.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -334,6 +346,37 @@ $('restore-start').addEventListener('click', async () => {
     $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
     $('restore-confirm').checked = false;
   }
+});
+$('media-refresh').addEventListener('click', async () => {
+  $('media-status').textContent = 'Đang đọc metadata kho ảnh…';
+  $('media-metrics').replaceChildren();
+  try {
+    const summary = await getMediaStorageSummary();
+    for (const [label, value] of [
+      ['Số ảnh', summary.count],
+      ['Tổng dung lượng', fmt(summary.total_bytes)],
+      ['MIME', Object.keys(summary.mime_types).join(', ') || 'Chưa có']
+    ]) {
+      const item = document.createElement('div'); item.className = 'metric';
+      const strong = document.createElement('strong'); strong.textContent = String(value);
+      const span = document.createElement('span'); span.textContent = label;
+      item.append(strong, span); $('media-metrics').append(item);
+    }
+    $('media-status').textContent = 'Đã đọc metadata. Nội dung Blob không được tải lên hoặc thay đổi.';
+  } catch (error) { $('media-status').textContent = 'Lỗi đọc kho ảnh: ' + error.message; }
+});
+$('media-verify').addEventListener('click', async () => {
+  const recordId = $('media-record-id').value.trim();
+  if (!recordId) { $('media-status').textContent = 'Nhập record ID trước khi xác minh.'; return; }
+  $('media-status').textContent = 'Đang tính lại SHA-256…';
+  try {
+    const report = await verifyMediaAssets(recordId);
+    $('media-report').style.display = 'block';
+    $('media-report').textContent = JSON.stringify(report, null, 2);
+    $('media-status').textContent = report.count
+      ? (report.ok ? 'SHA-256 KHỚP · ' : 'CẢNH BÁO TOÀN VẸN · ') + report.count + ' ảnh.'
+      : 'Không tìm thấy ảnh gắn với record ID này.';
+  } catch (error) { $('media-status').textContent = 'Lỗi xác minh: ' + error.message; }
 });
 $('outbox-refresh').addEventListener('click', async () => {
   $('outbox-status').textContent = 'Đang đọc hàng đợi cục bộ…';
