@@ -226,7 +226,7 @@ $('migrate').addEventListener('click', async () => {
     $('migration-result').textContent = 'LỖI: ' + error.message + ' Dữ liệu nguồn được giữ nguyên; cần kiểm tra thủ công.';
   }
 });
-$('backup').addEventListener('click', () => {
+$('backup').addEventListener('click', async () => {
   if (!latestPreview?.ready_for_operator_review) return;
   const envelope = createBackupEnvelope(latestPreview);
   $('message').textContent = 'Đang tạo manifest SHA-256 cho ảnh. Vui lòng chờ…';
