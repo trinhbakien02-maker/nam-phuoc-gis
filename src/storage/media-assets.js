@@ -139,3 +139,148 @@ export async function getMediaStorageSummary() {
     };
   } finally { db.close(); }
 }
+
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Cannot read media Blob.'));
+    reader.readAsDataURL(blob);
+  });
+}
+function dataUrlToBlob(dataUrl) {
+  if (typeof dataUrl !== 'string' || !/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(dataUrl)) {
+    throw new TypeError('Backup contains an unsupported image data URL.');
+  }
+  return fetch(dataUrl).then(async response => {
+    if (!response.ok) throw new Error('Cannot decode media backup item.');
+    return response.blob();
+  });
+}
+
+/** Portable backup: embeds image bytes and a SHA-256 manifest; does not mutate IndexedDB. */
+export async function createMediaBackupEnvelope(options = {}) {
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(['media_assets'], 'readonly');
+    const done = transactionDone(tx);
+    const assets = await requestResult(tx.objectStore('media_assets').getAll());
+    await done;
+    const items = [];
+    for (const asset of assets) {
+      const digest = await sha256(asset.blob);
+      if (digest !== asset.sha256 || asset.blob.size !== asset.byte_size || asset.blob.type !== asset.mime_type) {
+        throw new Error('Media integrity check failed for ' + asset.media_id);
+      }
+      items.push({
+        media_id: asset.media_id, record_id: asset.record_id, project_id: asset.project_id,
+        mime_type: asset.mime_type, byte_size: asset.byte_size, sha256: digest,
+        source: asset.source, created_at: asset.created_at,
+        data_url: await blobToDataUrl(asset.blob)
+      });
+    }
+    const manifest = items.map(({ data_url, ...metadata }) => metadata);
+    return {
+      project: options.project || 'NAM PHUOC 2027',
+      schema: 'NAM-PHUOC-MEDIA-BACKUP-1.0',
+      created_at: new Date().toISOString(),
+      media_count: items.length,
+      total_bytes: items.reduce((sum, item) => sum + item.byte_size, 0),
+      manifest,
+      assets: items
+    };
+  } finally { db.close(); }
+}
+
+/** Validate portable media backup bytes and checksums without writing to storage. */
+export async function inspectMediaBackupEnvelope(envelope) {
+  if (!envelope || envelope.project !== 'NAM PHUOC 2027' ||
+      envelope.schema !== 'NAM-PHUOC-MEDIA-BACKUP-1.0' ||
+      !Array.isArray(envelope.assets) || !Array.isArray(envelope.manifest)) {
+    throw new TypeError('Media backup envelope/project/schema is invalid.');
+  }
+  if (envelope.assets.length !== envelope.manifest.length ||
+      envelope.media_count !== envelope.assets.length) {
+    throw new Error('Media manifest count mismatch.');
+  }
+  const ids = new Set();
+  const results = [];
+  for (let i = 0; i < envelope.assets.length; i++) {
+    const item = envelope.assets[i];
+    const manifest = envelope.manifest[i];
+    if (!item || typeof item.media_id !== 'string' || !item.media_id ||
+        typeof item.record_id !== 'string' || !item.record_id || ids.has(item.media_id)) {
+      throw new Error('Invalid or duplicate media_id in backup.');
+    }
+    ids.add(item.media_id);
+    const blob = await dataUrlToBlob(item.data_url);
+    const actual = await sha256(blob);
+    const ok = actual === manifest.sha256 && actual === item.sha256 &&
+      blob.size === manifest.byte_size && blob.size === item.byte_size &&
+      blob.type === manifest.mime_type && blob.type === item.mime_type &&
+      item.media_id === manifest.media_id && item.record_id === manifest.record_id;
+    results.push({ media_id: item.media_id, record_id: item.record_id, ok,
+      expected_sha256: manifest.sha256, actual_sha256: actual, byte_size: blob.size });
+  }
+  return {
+    ok: results.every(item => item.ok),
+    media_count: results.length,
+    total_bytes: results.reduce((sum, item) => sum + item.byte_size, 0),
+    assets: results
+  };
+}
+
+/** Restore only into an empty media store. Existing survey records are never modified. */
+export async function restoreMediaBackupToEmptyStore(envelope) {
+  const report = await inspectMediaBackupEnvelope(envelope);
+  if (!report.ok) throw new Error('Media backup checksum or manifest validation failed.');
+  const prepared = [];
+  for (const item of envelope.assets) {
+    const blob = await dataUrlToBlob(item.data_url);
+    prepared.push({
+      media_id: item.media_id, record_id: item.record_id, project_id: envelope.project,
+      mime_type: blob.type, byte_size: blob.size, sha256: item.sha256,
+      source: item.source || 'restored_backup', blob,
+      created_at: item.created_at || new Date().toISOString(),
+      verification_status: 'verified_on_restore'
+    });
+  }
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(['media_assets'], 'readwrite');
+    const done = transactionDone(tx);
+    const store = tx.objectStore('media_assets');
+    const count = await requestResult(store.count());
+    if (count !== 0) {
+      tx.abort();
+      await done.catch(() => {});
+      throw new Error('Media restore refused: destination media store is not empty.');
+    }
+    try { prepared.forEach(asset => store.add(asset)); }
+    catch (error) { tx.abort(); await done.catch(() => {}); throw error; }
+    await done;
+    const verified = await verifyRestoredAssets(prepared.map(item => item.media_id));
+    if (!verified.ok) throw new Error('Post-restore media integrity verification failed.');
+    return { status: 'restored_and_verified', ...verified };
+  } finally { db.close(); }
+}
+
+async function verifyRestoredAssets(mediaIds) {
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(['media_assets'], 'readonly');
+    const done = transactionDone(tx);
+    const store = tx.objectStore('media_assets');
+    const assets = await Promise.all(mediaIds.map(id => requestResult(store.get(id))));
+    await done;
+    const results = [];
+    for (const asset of assets) {
+      if (!asset) { results.push({ media_id: null, ok: false }); continue; }
+      const digest = await sha256(asset.blob);
+      results.push({ media_id: asset.media_id, ok: digest === asset.sha256 &&
+        asset.blob.size === asset.byte_size && asset.blob.type === asset.mime_type });
+    }
+    return { ok: results.every(item => item.ok), media_count: results.length, assets: results };
+  } finally { db.close(); }
+}
