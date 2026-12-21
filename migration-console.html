@@ -147,7 +147,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 </main>
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
-import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
+import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, createSnapshotIntegrityManifest, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
 import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
 import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
@@ -300,7 +300,13 @@ $('migrate').addEventListener('click', async () => {
 $('backup').addEventListener('click', async () => {
   if (!latestPreview?.ready_for_operator_review) return;
   const envelope = createBackupEnvelope(latestPreview);
-  $('message').textContent = 'Đang tạo manifest SHA-256 cho ảnh. Vui lòng chờ…';
+  $('message').textContent = 'Đang tạo manifest SHA-256 cho dữ liệu và ảnh. Vui lòng chờ…';
+  const snapshotManifest = await createSnapshotIntegrityManifest(envelope);
+  if (!snapshotManifest.supported || !snapshotManifest.ok) {
+    $('message').textContent = 'Không thể tạo manifest SHA-256 cho snapshot. Backup chưa được xuất.';
+    return;
+  }
+  envelope.snapshot_manifest = snapshotManifest;
   const mediaManifest = await createMediaIntegrityReport(envelope);
   if (!mediaManifest.supported || !mediaManifest.ok) {
     $('message').textContent = 'Không thể tạo manifest SHA-256. Backup chưa được xuất.';
