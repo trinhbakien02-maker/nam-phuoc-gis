@@ -408,6 +408,14 @@ export async function restoreBackupToEmptyDatabase(backupEnvelope) {
   if (!sourceMedia.supported || !sourceMedia.ok) {
     return { status: 'backup_media_invalid', media_verification: sourceMedia, target_untouched: true };
   }
+  if (!backupEnvelope.media_manifest?.supported || !backupEnvelope.media_manifest?.ok) {
+    return { status: 'backup_manifest_missing', target_untouched: true,
+      reason: 'Backup thiếu manifest SHA-256 được tạo lúc xuất; không thể xác nhận ảnh có bị thay đổi trước phục hồi.' };
+  }
+  const backupMediaCheck = compareMediaManifests(backupEnvelope.media_manifest, sourceMedia);
+  if (!backupMediaCheck.ok) {
+    return { status: 'backup_media_mismatch', media_verification: backupMediaCheck, target_untouched: true };
+  }
   const db = await openDatabase();
   try {
     const check = db.transaction(STORE_NAMES, 'readonly');
