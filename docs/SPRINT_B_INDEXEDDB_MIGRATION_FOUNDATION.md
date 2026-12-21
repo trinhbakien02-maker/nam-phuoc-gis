@@ -57,3 +57,18 @@ All test fixtures are synthetic.
 - Verification status is recorded separately in IndexedDB metadata as `verified` or `verification_failed`. An already-migrated snapshot is verified again rather than trusted solely from its original marker.
 - On conflict or verification failure, no automatic destructive rollback is attempted. Both source and destination remain available for investigation.
 - This remains a development-branch operator tool. It is not a production cutover, dual-write, cross-device sync, or substitute for device-level recovery testing.
+
+
+## SHA-256 media integrity gate
+
+Sprint B.5 adds byte-level image verification to the backup-gated migration path.
+
+- `createMediaIntegrityReport(snapshot)` processes each `data:image/*` thumbnail sequentially, decodes the data URL in-browser, and calculates SHA-256 with Web Crypto.
+- The manifest contains only record ID, MIME type, byte size and SHA-256 digest; image bytes are not copied into the report.
+- `compareMediaManifests(source, target)` reports missing, unexpected, changed and invalid image entries.
+- Migration status is `verified` only when both the existing record/household/folder comparison and the SHA-256 media comparison pass.
+- If Web Crypto or data URL decoding is unavailable, the media gate fails closed; no success is reported.
+- The Migration Console displays the media result in its acceptance report. SHA-256 is an integrity checksum, not encryption, authentication or proof that the original photo is genuine.
+- This manifest currently covers image thumbnails stored in record `thumb` data URLs. It does not cover future external object-storage assets or arbitrary media fields.
+
+Automated browser tests cover known SHA-256 bytes, changed image content, and the backup-gated migration result. Source localStorage remains untouched.
