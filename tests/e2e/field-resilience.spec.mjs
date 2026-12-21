@@ -133,3 +133,43 @@ test('read-only storage diagnostics preserve legacy photo and GPS source evidenc
   expect(parsed[0].gps.review).toBe(true);
   expect(parsed[0].thumb).toContain('data:image/jpeg');
 });
+
+
+test('aborted IndexedDB transaction never leaves an entity without its outbox change', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const repo = await import('/src/storage/local-first-repository.js');
+    const outbox = await import('/src/storage/offline-outbox.js');
+    let rejected = false;
+    try {
+      await repo.saveLocalEntity({
+        entity_type: 'record', operation: 'create',
+        idempotency_key: 'atomic-abort-key',
+        entity: {
+          id: 'atomic-abort-record',
+          // Functions cannot be structured-cloned by IndexedDB. This forces
+          // the entity put to fail and the encompassing readwrite transaction to abort.
+          invalidForIndexedDB: () => 'not cloneable'
+        }
+      });
+    } catch { rejected = true; }
+    const stored = await repo.readLocalEntity('record', 'atomic-abort-record');
+    const rows = await outbox.listOfflineChanges();
+    const db = await (await import('/src/storage/indexeddb-store.js')).openDatabase();
+    const tx = db.transaction(['meta'], 'readonly');
+    const revision = await new Promise((resolve, reject) => {
+      const request = tx.objectStore('meta').get('local-revision:record:atomic-abort-record');
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    return { rejected, stored, rows, revision };
+  });
+  expect(result.rejected).toBe(true);
+  expect(result.stored).toBeNull();
+  expect(result.rows).toHaveLength(0);
+  expect(result.revision).toBeNull();
+});
