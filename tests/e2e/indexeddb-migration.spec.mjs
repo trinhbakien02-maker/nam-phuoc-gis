@@ -426,6 +426,7 @@ test('portable backup restores into empty IndexedDB and verifies all records and
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
       exported_at: '2026-12-01T00:00:00.000Z', ...source
     };
+    backup.media_manifest = await store.createMediaIntegrityReport(backup);
     const outcome = await store.restoreBackupToEmptyDatabase(backup);
     const restored = await store.getSnapshot();
     return { outcome, restored };
@@ -452,6 +453,7 @@ test('portable backup restore refuses a non-empty IndexedDB target without overw
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
       records: [{ id: 'restore-new-record' }], households: [], folders: []
     };
+    backup.media_manifest = await store.createMediaIntegrityReport(backup);
     const outcome = await store.restoreBackupToEmptyDatabase(backup);
     return { outcome, after: await store.getSnapshot() };
   });
@@ -476,4 +478,42 @@ test('portable backup restore rejects unsupported project schema before touching
   expect(result.rejected).toBe(true);
   expect(result.snapshot.records).toHaveLength(0);
   expect(result.snapshot.households).toHaveLength(0);
+});
+
+
+test('portable backup restore detects changed photo bytes against its export-time manifest', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const original = {
+      records: [{ id: 'tamper-photo', thumb: 'data:image/png;base64,QUJD' }],
+      households: [], folders: []
+    };
+    const backup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...original,
+      media_manifest: await store.createMediaIntegrityReport(original)
+    };
+    backup.records[0].thumb = 'data:image/png;base64,WFla';
+    const outcome = await store.restoreBackupToEmptyDatabase(backup);
+    return { outcome, target: await store.getSnapshot() };
+  });
+  expect(result.outcome.status).toBe('backup_media_mismatch');
+  expect(result.outcome.target_untouched).toBe(true);
+  expect(result.target.records).toHaveLength(0);
+});
+
+test('portable backup restore requires export-time SHA-256 manifest', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const backup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'no-manifest' }], households: [], folders: []
+    };
+    const outcome = await store.restoreBackupToEmptyDatabase(backup);
+    return { outcome, target: await store.getSnapshot() };
+  });
+  expect(result.outcome.status).toBe('backup_manifest_missing');
+  expect(result.outcome.target_untouched).toBe(true);
+  expect(result.target.records).toHaveLength(0);
 });
