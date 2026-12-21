@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 test('migration console reports local data and exports a portable backup without changing source', async ({ page }) => {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') pageErrors.push(message.text()); });
   await page.addInitScript(() => {
     localStorage.setItem('np27_gis_v12', JSON.stringify([
       { id: 'console-record-1', lat: 15.8, lon: 108.3, thumb: 'data:image/jpeg;base64,QUJD' }
@@ -11,6 +14,7 @@ test('migration console reports local data and exports a portable backup without
     localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Khảo sát chung']));
   });
   await page.goto('/migration-console.html');
+  await expect.poll(() => pageErrors).toEqual([]);
   await expect(page.locator('#status')).toContainText('đạt kiểm tra sơ bộ');
   await expect(page.locator('#records')).toHaveText('1');
   await expect(page.locator('#households')).toHaveText('1');
