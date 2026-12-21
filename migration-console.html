@@ -93,7 +93,15 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <p id="field-estimate-status" class="note" role="status" aria-live="polite">Chưa tính dung lượng.</p>
 </section>
 <section class="panel">
-<h2>06 / Phục hồi độc lập từ file backup</h2>
+<h2>06 / Offline Outbox · Hàng đợi cục bộ</h2>
+<p class="note">Hiển thị các thay đổi đang chờ xử lý trên thiết bị này. Không có kết nối máy chủ, không tự đồng bộ và không xóa dữ liệu. Trạng thái chỉ phản ánh IndexedDB của trình duyệt hiện tại.</p>
+<div class="actions"><button id="outbox-refresh" class="secondary">Đọc hàng đợi</button></div>
+<div class="grid" id="outbox-metrics"></div>
+<p id="outbox-status" class="note" role="status" aria-live="polite">Chưa đọc hàng đợi.</p>
+<div id="outbox-list" class="details"></div>
+</section>
+<section class="panel">
+<h2>07 / Phục hồi độc lập từ file backup</h2>
 <p class="note">Dùng khi cần phục hồi trên thiết bị hoặc trình duyệt mới. Chức năng chỉ ghi vào IndexedDB trống; không cần localStorage nguồn và không ghi đè dữ liệu đích.</p>
 <input id="restore-file" type="file" accept="application/json,.json">
 <label style="display:block;margin-top:14px"><input id="restore-confirm" type="checkbox" disabled> Tôi đã chọn đúng file backup của dự án, hiểu rằng thao tác sẽ tạo dữ liệu trong IndexedDB trống và đồng ý phục hồi.</label>
@@ -115,6 +123,7 @@ import { createMigrationPreview, createBackupEnvelope } from './src/storage/migr
 import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
 import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
+import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -324,6 +333,35 @@ $('restore-start').addEventListener('click', async () => {
   } catch (error) {
     $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
     $('restore-confirm').checked = false;
+  }
+});
+$('outbox-refresh').addEventListener('click', async () => {
+  $('outbox-status').textContent = 'Đang đọc hàng đợi cục bộ…';
+  $('outbox-metrics').replaceChildren();
+  $('outbox-list').replaceChildren();
+  try {
+    const [summary, rows] = await Promise.all([getOfflineQueueSummary(), listOfflineChanges()]);
+    for (const key of ['total', 'pending', 'failed', 'conflict', 'synced']) {
+      const item = document.createElement('div'); item.className = 'metric';
+      const strong = document.createElement('strong'); strong.textContent = String(summary[key]);
+      const span = document.createElement('span'); span.textContent = key;
+      item.append(strong, span); $('outbox-metrics').append(item);
+    }
+    for (const row of rows) {
+      const item = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = row.entity_type + ' · ' + row.entity_id;
+      const detail = document.createElement('p');
+      detail.className = 'note';
+      detail.textContent = row.operation + ' · ' + row.status + ' · ' + row.created_at;
+      item.append(title, detail);
+      $('outbox-list').append(item);
+    }
+    $('outbox-status').textContent = rows.length
+      ? 'Đã đọc ' + rows.length + ' thay đổi. Dữ liệu chỉ nằm trên thiết bị này; chưa gửi lên máy chủ.'
+      : 'Hàng đợi đang trống.';
+  } catch (error) {
+    $('outbox-status').textContent = 'Không đọc được hàng đợi: ' + error.message;
   }
 });
 $('field-inspect').addEventListener('click', async () => {
