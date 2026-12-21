@@ -268,6 +268,38 @@ test('migration preflight blocks malformed data and duplicate identities', async
 });
 
 
+test('migration acceptance report compares field evidence and assessment counts', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const snapshot = {
+      records: [
+        { id: 'report-1', householdId: 'report-house-1',
+          exif: { lat: 15.8, lon: 108.3 }, device: { lat: 15.81, lon: 108.31 },
+          lat: 15.8, lon: 108.3, thumb: 'data:image/jpeg;base64,AAAA',
+          coordinateReviewHistory: [{ action: 'KEEP_EXIF' }] },
+        { id: 'report-2', householdId: 'missing-household', thumb: 'data:image/jpeg;base64,BBBB' }
+      ],
+      households: [
+        { household_id: 'report-house-1', risk_review: { review_status: 'reviewed' },
+          priority_assessment: { status: 'draft' } }
+      ],
+      folders: ['Khảo sát chung']
+    };
+    return store.createMigrationAcceptanceReport(snapshot, snapshot);
+  });
+  expect(result.passed).toBe(true);
+  expect(result.expected.records).toBe(2);
+  expect(result.expected.recordsWithExifGps).toBe(1);
+  expect(result.expected.recordsWithDeviceGps).toBe(1);
+  expect(result.expected.recordsWithThumbnail).toBe(2);
+  expect(result.expected.recordsLinkedToHousehold).toBe(1);
+  expect(result.expected.recordsWithDanglingHousehold).toBe(1);
+  expect(result.expected.householdsWithRiskReview).toBe(1);
+  expect(result.expected.householdsWithPriorityDraft).toBe(1);
+  expect(result.expected.coordinateReviewHistoryEntries).toBe(1);
+});
+
 test('backup-gated migration verifies copy and records verification status without touching source', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {
