@@ -77,3 +77,17 @@ Before production adoption, implement an explicit dual-write/cutover plan, test 
 - Added E2E tests for valid backup, tamper detection, restore, refusal when destination is non-empty, orphan assets and legacy thumbnails without Blob copies.
 - Backup JSON embeds image bytes and can be large/sensitive. Store it only in an access-controlled location. No remote upload is performed.
 - Limitations: this media-only backup does not replace the full project backup; it does not yet include household/record/folder snapshots, cross-check orphan household records, or coordinate an atomic restore across the full database. Existing thumbnail Base64 remains untouched. No UI cutover or server sync.
+
+
+### Sprint C.5 — Explicit offline conflict review
+
+- Added `src/storage/conflict-resolution.js`.
+- `recordRemoteConflict()` records both local and remote payloads, local base/revision and server revision in IndexedDB metadata, and marks the outbox item as conflict. It never overwrites the local entity.
+- `resolveRemoteConflict()` requires an explicit operator strategy:
+  - `keep_local`: retain local payload and create a new pending change based on the latest server revision.
+  - `accept_remote`: replace local entity with the remote snapshot and set local revision to the server revision; no outgoing change is created.
+  - `manual_merge`: require a complete operator-supplied entity with unchanged identity and create a new pending change.
+- Original conflict snapshots and resolution decisions remain in metadata and outbox audit fields. Resolved items leave the unresolved conflict queue.
+- Migration Console has an operator review panel showing both snapshots and revisions; it does not resolve automatically.
+- E2E tests cover conflict recording without overwrite, keep-local, accept-remote, manual merge identity guard and outbox state.
+- Scope is local IndexedDB only. No server API, authentication, cross-device transport, automatic conflict detection or background sync is connected. A remote server adapter must call `recordRemoteConflict()` only after a trusted server response and must validate project membership/authorization before returning remote payloads.
