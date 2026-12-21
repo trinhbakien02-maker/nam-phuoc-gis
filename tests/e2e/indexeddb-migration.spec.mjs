@@ -401,3 +401,79 @@ test('backup-gated migration includes SHA-256 media verification', async ({ page
   expect(result.media_manifest.source.manifest[0].sha256)
     .toBe(result.media_manifest.target.manifest[0].sha256);
 });
+
+
+test('portable backup restores into empty IndexedDB and verifies all records and media bytes', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = {
+      records: [{
+        id: 'restore-record-1', householdId: 'restore-house-1',
+        exif: { lat: 15.8, lon: 108.3 }, device: { lat: 15.81, lon: 108.31 },
+        lat: 15.8, lon: 108.3, thumb: 'data:image/png;base64,QUJD',
+        coordinateReviewHistory: [{ action: 'KEEP_EXIF' }],
+        surveyData: { flood_depth_cm: 35, water_level_m: 1.2 }
+      }],
+      households: [{
+        household_id: 'restore-house-1',
+        risk_review: { review_status: 'reviewed', evidence_note: 'Synthetic test evidence' },
+        priority_assessment: { status: 'draft', scores: { C1: 10 } }
+      }],
+      folders: ['Khảo sát chung', 'Khảo sát thiết kế']
+    };
+    const backup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      exported_at: '2026-12-01T00:00:00.000Z', ...source
+    };
+    const outcome = await store.restoreBackupToEmptyDatabase(backup);
+    const restored = await store.getSnapshot();
+    return { outcome, restored };
+  });
+  expect(result.outcome.status).toBe('restored_verified');
+  expect(result.outcome.verification.ok).toBe(true);
+  expect(result.outcome.media_verification.ok).toBe(true);
+  expect(result.restored.records[0].coordinateReviewHistory[0].action).toBe('KEEP_EXIF');
+  expect(result.restored.records[0].exif.lat).toBe(15.8);
+  expect(result.restored.records[0].device.lat).toBe(15.81);
+  expect(result.restored.records[0].surveyData.flood_depth_cm).toBe(35);
+  expect(result.restored.households[0].risk_review.review_status).toBe('reviewed');
+  expect(result.restored.households[0].priority_assessment.status).toBe('draft');
+  expect(result.restored.folders).toEqual(['Khảo sát chung', 'Khảo sát thiết kế']);
+});
+
+test('portable backup restore refuses a non-empty IndexedDB target without overwriting it', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const existing = { records: [{ id: 'existing-record' }], households: [], folders: [] };
+    await store.migrateLegacySnapshot(existing);
+    const backup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'restore-new-record' }], households: [], folders: []
+    };
+    const outcome = await store.restoreBackupToEmptyDatabase(backup);
+    return { outcome, after: await store.getSnapshot() };
+  });
+  expect(result.outcome.status).toBe('target_not_empty');
+  expect(result.outcome.target_untouched).toBe(true);
+  expect(result.after.records.map(record => record.id)).toEqual(['existing-record']);
+});
+
+test('portable backup restore rejects unsupported project schema before touching IndexedDB', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    let rejected = false;
+    try {
+      await store.restoreBackupToEmptyDatabase({
+        project: 'OTHER PROJECT', schema: 'PHOTO-TO-GIS-1.5',
+        records: [], households: [], folders: []
+      });
+    } catch (error) { rejected = /không đúng dự án/.test(error.message); }
+    return { rejected, snapshot: await store.getSnapshot() };
+  });
+  expect(result.rejected).toBe(true);
+  expect(result.snapshot.records).toHaveLength(0);
+  expect(result.snapshot.households).toHaveLength(0);
+});
