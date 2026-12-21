@@ -297,6 +297,37 @@ export function createMigrationAcceptanceReport(expectedInput, actualInput) {
 }
 
 
+export async function createSnapshotIntegrityManifest(input) {
+  const snapshot = normalizeSnapshot(input);
+  if (!globalThis.crypto?.subtle) {
+    return { supported: false, ok: false, algorithm: 'SHA-256', error: 'Web Crypto SHA-256 không khả dụng.' };
+  }
+  const canonical = canonicalSnapshot(snapshot);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+  const sha256 = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
+  return {
+    supported: true, ok: true, algorithm: 'SHA-256', sha256,
+    counts: { records: snapshot.records.length, households: snapshot.households.length, folders: snapshot.folders.length },
+    canonical_bytes: new TextEncoder().encode(canonical).byteLength
+  };
+}
+
+export async function compareSnapshotIntegrityManifests(expected, snapshotInput) {
+  if (!expected?.supported || !expected?.ok || expected.algorithm !== 'SHA-256') {
+    return { supported: false, ok: false, reason: 'Backup thiếu manifest SHA-256 hợp lệ cho toàn bộ snapshot.' };
+  }
+  const actual = await createSnapshotIntegrityManifest(snapshotInput);
+  if (!actual.supported || !actual.ok) return actual;
+  const countsMatch = ['records', 'households', 'folders'].every(key =>
+    expected.counts?.[key] === actual.counts[key]);
+  return {
+    supported: true, ok: expected.sha256 === actual.sha256 && countsMatch,
+    algorithm: 'SHA-256', expected_sha256: expected.sha256, actual_sha256: actual.sha256,
+    expected_counts: expected.counts || null, actual_counts: actual.counts,
+    counts_match: countsMatch
+  };
+}
+
 export async function createMediaIntegrityReport(input) {
   const snapshot = normalizeSnapshot(input);
   if (!globalThis.crypto?.subtle || typeof fetch !== 'function') {
@@ -414,6 +445,10 @@ export async function restoreBackupToEmptyDatabase(backupEnvelope) {
     throw new TypeError('File backup không đúng dự án hoặc schema được hỗ trợ.');
   }
   const snapshot = normalizeSnapshot(backupEnvelope);
+  const snapshotCheck = await compareSnapshotIntegrityManifests(backupEnvelope.snapshot_manifest, snapshot);
+  if (!snapshotCheck.supported || !snapshotCheck.ok) {
+    return { status: 'backup_snapshot_mismatch', snapshot_verification: snapshotCheck, target_untouched: true };
+  }
   const sourceMedia = await createMediaIntegrityReport(snapshot);
   if (!sourceMedia.supported || !sourceMedia.ok) {
     return { status: 'backup_media_invalid', media_verification: sourceMedia, target_untouched: true };
