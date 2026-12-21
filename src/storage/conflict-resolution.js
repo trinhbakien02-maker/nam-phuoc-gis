@@ -124,6 +124,7 @@ export async function resolveRemoteConflict({ change_id, strategy, merged_entity
     if (strategy === 'accept_remote') {
       entityStore.put(chosen);
       meta.put({ key: keyFor(type, id), revision: conflict.server_revision, updated_at: now });
+      change.status = 'resolved';
       change.resolution = strategy;
       change.resolved_at = now;
       change.updated_at = now;
@@ -140,6 +141,7 @@ export async function resolveRemoteConflict({ change_id, strategy, merged_entity
     }
     entityStore.put(chosen);
     meta.put({ key: keyFor(type, id), revision: newRevision, updated_at: now });
+    change.status = 'resolved';
     change.resolution = strategy;
     change.resolved_at = now;
     change.updated_at = now;
