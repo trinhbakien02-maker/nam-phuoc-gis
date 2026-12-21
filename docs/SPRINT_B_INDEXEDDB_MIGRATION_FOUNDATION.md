@@ -93,3 +93,14 @@ Automated browser tests cover known SHA-256 bytes, changed image content, and th
 - The restore panel creates this manifest during backup export. Existing older backup files without an export-time manifest remain readable as JSON but are not accepted by the strict restore operation; re-export a fresh backup from the source device.
 - Browser tests include a 4 MiB image payload, a tampered image after manifest creation, missing manifest, and a synchronous structured-clone failure. The failure test confirms that the IndexedDB transaction leaves no partial records, households, folders or restore marker.
 - Quota exhaustion and abrupt browser/process termination cannot be reliably simulated as deterministic cross-browser CI tests with the current static Playwright setup. These remain mandatory manual device drills. The application must preserve the backup file and must not automatically delete the original source.
+
+
+## Sprint B.8 — Storage Diagnostics & Recovery Readiness
+
+- Added `src/storage/storage-diagnostics.js` with read-only checks for localStorage readability and estimated serialized size, IndexedDB open/read/count, Storage Estimate API quota/usage/free bytes, secure-context and Web Crypto capability.
+- The readiness report distinguishes an approximate browser-origin quota estimate from exact available disk space. It does not claim that quota estimates guarantee a future write will succeed.
+- Advisory thresholds: 75% used = high warning; 90% = critical. Missing Storage Estimate API is reported as unknown, not as zero free space.
+- `inspectPortableBackup()` validates project/schema, normalized entity structure, media readability and export-time SHA-256 manifest without writing to IndexedDB.
+- Migration Console now presents a device diagnostics panel and a separate portable-backup check panel. Both are read-only; the existing explicit migration and restore actions remain separate.
+- Automated browser tests verify read-only behavior, IndexedDB access, matching SHA-256 manifest acceptance, tampered-image rejection and unsupported-project rejection.
+- A “ready” result is only a technical preflight, not fieldwork certification. Operators must still export a backup, verify the saved file, perform a restore drill on an empty test profile/device, and confirm the original source remains intact.
