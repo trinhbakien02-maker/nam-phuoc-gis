@@ -88,7 +88,10 @@ test('IndexedDB v1 data survives non-destructive upgrade to offline outbox v2', 
       tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
     legacy.close();
-    const outbox = await import('/src/storage/offline-outbox.js');
+    const [{ openDatabase }, outbox] = await Promise.all([
+      import('/src/storage/indexeddb-store.js'),
+      import('/src/storage/offline-outbox.js')
+    ]);
     await outbox.enqueueOfflineChange({
       idempotency_key: 'upgrade-check', entity_type: 'record',
       entity_id: 'new-record', operation: 'update', payload: { value: 'new' }
