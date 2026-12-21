@@ -284,3 +284,40 @@ async function verifyRestoredAssets(mediaIds) {
     return { ok: results.every(item => item.ok), media_count: results.length, assets: results };
   } finally { db.close(); }
 }
+
+
+/** Compare media record links with a supplied survey snapshot; never guesses links. */
+export async function createMediaLinkageReport(records) {
+  if (!Array.isArray(records)) throw new TypeError('records must be an array.');
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(['media_assets'], 'readonly');
+    const done = transactionDone(tx);
+    const assets = await requestResult(tx.objectStore('media_assets').getAll());
+    await done;
+    const recordIds = new Set(records.map(record => record?.id).filter(id => typeof id === 'string'));
+    const linkedRecordIds = new Set(assets.map(asset => asset.record_id));
+    const danglingAssets = assets.filter(asset => !recordIds.has(asset.record_id))
+      .map(asset => ({ media_id: asset.media_id, record_id: asset.record_id }));
+    const recordsWithoutMedia = records.filter(record =>
+      typeof record?.id === 'string' && !linkedRecordIds.has(record.id) &&
+      typeof record.thumb === 'string' && record.thumb.startsWith('data:image/')
+    ).map(record => record.id);
+    const duplicateMediaIds = assets.map(asset => asset.media_id)
+      .filter((id, index, all) => all.indexOf(id) !== index);
+    const duplicateRecordLinks = assets.reduce((out, asset) => {
+      out[asset.record_id] = (out[asset.record_id] || 0) + 1;
+      return out;
+    }, {});
+    return {
+      asset_count: assets.length,
+      record_count: records.length,
+      dangling_assets: danglingAssets,
+      legacy_thumbnails_without_blob: recordsWithoutMedia,
+      records_with_multiple_assets: Object.entries(duplicateRecordLinks)
+        .filter(([, count]) => count > 1).map(([record_id, count]) => ({ record_id, count })),
+      duplicate_media_ids: duplicateMediaIds,
+      ok: danglingAssets.length === 0 && duplicateMediaIds.length === 0
+    };
+  } finally { db.close(); }
+}
