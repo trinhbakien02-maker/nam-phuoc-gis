@@ -59,9 +59,13 @@ function normalizeSnapshot(snapshot) {
   };
   assertUnique(snapshot.records, 'id', 'ID bản ghi');
   assertUnique(snapshot.households, 'household_id', 'ID hồ sơ hộ');
-  const folders = snapshot.folders.map(f => f.trim());
-  if (new Set(folders).size !== folders.length) throw new TypeError('Danh sách folder có tên trùng nhau sau chuẩn hóa.');
-  return { records: snapshot.records, households: snapshot.households, folders };
+  // Validate folder identity on a normalized comparison key, but preserve the exact
+  // source label in storage so migration never silently trims or rewrites user data.
+  const normalizedFolders = snapshot.folders.map(f => f.trim().toLocaleLowerCase());
+  if (new Set(normalizedFolders).size !== normalizedFolders.length) {
+    throw new TypeError('Danh sách folder có tên trùng nhau sau chuẩn hóa.');
+  }
+  return { records: snapshot.records, households: snapshot.households, folders: [...snapshot.folders] };
 }
 
 // Canonical JSON makes object-property order irrelevant while preserving array order and values.
