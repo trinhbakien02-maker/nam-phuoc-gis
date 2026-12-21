@@ -72,3 +72,15 @@ Sprint B.5 adds byte-level image verification to the backup-gated migration path
 - This manifest currently covers image thumbnails stored in record `thumb` data URLs. It does not cover future external object-storage assets or arbitrary media fields.
 
 Automated browser tests cover known SHA-256 bytes, changed image content, and the backup-gated migration result. Source localStorage remains untouched.
+
+
+## Sprint B.6 — independent backup restore drill
+
+- `restoreBackupToEmptyDatabase(envelope)` accepts only the NAM PHUOC 2027 project and supported PHOTO-TO-GIS-1.4/1.5 envelopes.
+- The restore operation is strictly empty-target only. Any existing records, households, folders, migration marker or restore marker blocks the operation without clearing or overwriting data.
+- Before writing, the restore path validates the backup structure and computes the SHA-256 image manifest. Invalid or unsupported media integrity blocks restoration.
+- Records, household entities and folders are copied in one IndexedDB readwrite transaction. A synchronous write failure aborts the transaction.
+- After writing, the destination is read back and checked for full entity equality plus per-thumbnail SHA-256 equality. Restore metadata records `restored_verified` or `restored_verification_failed`.
+- The Migration Console has a separate operator-confirmed restore panel. It does not depend on the presence of the original localStorage source. The operator must select a backup file and explicitly confirm before restore starts.
+- Automated tests use synthetic records containing separate EXIF/device coordinates, GPS review history, flood observations, risk-review fields and a priority-assessment draft. They also verify refusal on non-empty targets and unsupported project/schema.
+- This is a browser-level recovery drill in CI, not yet a real-device, large-photo, browser-profile-loss or cross-browser restore certification. Keep the original backup file and do not treat this as approval to cut over production.
