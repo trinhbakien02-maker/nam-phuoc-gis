@@ -42,6 +42,12 @@ test('local-first data and idempotency survive a full page reload', async ({ pag
 
 test('local-first writes remain available while browser network is offline', async ({ page, context }) => {
   await page.goto('/');
+  // Load application modules while online; offline mode should test local storage,
+  // not prevent the browser from downloading JavaScript modules for the first time.
+  await page.evaluate(async () => {
+    await import('/src/storage/local-first-repository.js');
+    await import('/src/storage/offline-outbox.js');
+  });
   await context.setOffline(true);
   const result = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
