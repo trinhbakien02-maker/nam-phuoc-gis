@@ -62,7 +62,17 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <div class="warning danger">Không có rollback tự động. Nếu đối chiếu lỗi, giữ nguyên cả localStorage và IndexedDB để kiểm tra thủ công. Không xóa dữ liệu nguồn.</div>
 </section>
 <section class="panel">
-<h2>04 / Trạng thái đích IndexedDB</h2>
+<h2>04 / Phục hồi độc lập từ file backup</h2>
+<p class="note">Dùng khi cần phục hồi trên thiết bị hoặc trình duyệt mới. Chức năng chỉ ghi vào IndexedDB trống; không cần localStorage nguồn và không ghi đè dữ liệu đích.</p>
+<input id="restore-file" type="file" accept="application/json,.json">
+<label style="display:block;margin-top:14px"><input id="restore-confirm" type="checkbox" disabled> Tôi đã chọn đúng file backup của dự án, hiểu rằng thao tác sẽ tạo dữ liệu trong IndexedDB trống và đồng ý phục hồi.</label>
+<div class="actions"><button id="restore-start" disabled>Phục hồi vào IndexedDB trống</button></div>
+<p id="restore-status" class="note" role="status" aria-live="polite">Chưa chọn file backup phục hồi.</p>
+<pre id="restore-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none" aria-label="Báo cáo phục hồi"></pre>
+<div class="warning danger">Không xóa cơ sở dữ liệu hiện có. Nếu IndexedDB có dữ liệu hoặc marker chuyển đổi/phục hồi, thao tác sẽ bị từ chối. File backup có thể chứa thông tin hộ dân và ảnh riêng tư; không gửi qua kênh công khai.</div>
+</section>
+<section class="panel">
+<h2>05 / Trạng thái đích IndexedDB</h2>
 <p class="note">Chưa kiểm tra cơ sở dữ liệu đích. Việc mở kiểm tra chỉ được thực hiện khi bấm nút bên dưới.</p>
 <div class="actions"><button id="check-target" class="secondary">Kiểm tra IndexedDB đích</button></div>
 <div id="target-status" class="note" role="status" aria-live="polite">Chưa mở IndexedDB.</div>
@@ -71,7 +81,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 </main>
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
-import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport } from './src/storage/indexeddb-store.js';
+import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -227,6 +237,54 @@ $('backup').addEventListener('click', () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   $('message').textContent = 'Đã tạo yêu cầu tải backup. Hãy xác nhận file đã được lưu trên thiết bị.';
+});
+let restoreEnvelope = null;
+$('restore-file').addEventListener('change', async event => {
+  restoreEnvelope = null;
+  $('restore-confirm').checked = false;
+  $('restore-confirm').disabled = true;
+  $('restore-start').disabled = true;
+  $('restore-report').style.display = 'none';
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const envelope = JSON.parse(await file.text());
+    if (envelope.project !== 'NAM PHUOC 2027' ||
+        !['PHOTO-TO-GIS-1.5','PHOTO-TO-GIS-1.4'].includes(envelope.schema) ||
+        !Array.isArray(envelope.records) || !Array.isArray(envelope.households) ||
+        !Array.isArray(envelope.folders)) {
+      throw new Error('File không đúng dự án, schema hoặc cấu trúc backup.');
+    }
+    restoreEnvelope = envelope;
+    $('restore-status').textContent = 'Đã đọc backup hợp lệ: ' + envelope.records.length +
+      ' records, ' + envelope.households.length + ' households, ' + envelope.folders.length + ' folders. Chưa ghi dữ liệu.';
+    $('restore-confirm').disabled = false;
+  } catch (error) {
+    $('restore-status').textContent = 'Không chấp nhận file: ' + error.message;
+  }
+});
+$('restore-confirm').addEventListener('change', event => {
+  $('restore-start').disabled = !(event.target.checked && restoreEnvelope);
+});
+$('restore-start').addEventListener('click', async () => {
+  if (!restoreEnvelope || !$('restore-confirm').checked) return;
+  $('restore-start').disabled = true;
+  $('restore-status').textContent = 'Đang kiểm tra và phục hồi. Không đóng tab…';
+  try {
+    const result = await restoreBackupToEmptyDatabase(restoreEnvelope);
+    $('restore-status').textContent = 'KẾT QUẢ: ' + result.status +
+      (result.status === 'restored_verified'
+        ? '. Phục hồi và đối chiếu SHA-256 thành công.'
+        : '. Dữ liệu đích không bị ghi đè; xem chi tiết.');
+    $('restore-report').style.display = 'block';
+    $('restore-report').textContent = JSON.stringify(result, null, 2);
+    if (result.status !== 'restored_verified') {
+      $('restore-confirm').checked = false;
+    }
+  } catch (error) {
+    $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
+    $('restore-confirm').checked = false;
+  }
 });
 $('check-target').addEventListener('click', async () => {
   $('target-status').textContent = 'Đang mở IndexedDB…';
