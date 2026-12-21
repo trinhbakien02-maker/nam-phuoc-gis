@@ -74,7 +74,26 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <pre id="diagnostics-backup-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
 </section>
 <section class="panel">
-<h2>05 / Phục hồi độc lập từ file backup</h2>
+<h2>05 / Field Device Readiness · Thiết bị khảo sát</h2>
+<p class="note">Kiểm tra thụ động không bật camera hoặc yêu cầu vị trí. Hai phép thử camera/GPS chỉ chạy khi người vận hành bấm nút tương ứng. Tọa độ thử nghiệm chỉ dùng để xác nhận quyền và độ chính xác, không được ghi vào hồ sơ hộ dân.</p>
+<div class="actions">
+<button id="field-inspect">Kiểm tra API thiết bị</button>
+<button id="field-camera" class="secondary">Thử quyền camera</button>
+<button id="field-gps" class="secondary">Thử GPS hiện tại</button>
+</div>
+<p id="field-status" class="note" role="status" aria-live="polite">Chưa kiểm tra thiết bị.</p>
+<pre id="field-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+<div class="details">
+<div><label for="field-photos">Ảnh mỗi ngày</label><input id="field-photos" type="number" min="0" value="60"></div>
+<div><label for="field-photo-mb">Dung lượng trung bình mỗi ảnh (MB)</label><input id="field-photo-mb" type="number" min="0" step="0.1" value="3"></div>
+<div><label for="field-days">Số ngày khảo sát</label><input id="field-days" type="number" min="0" value="5"></div>
+<div><label for="field-reserve">Dự phòng (%)</label><input id="field-reserve" type="number" min="0" max="99" value="30"></div>
+</div>
+<div class="actions"><button id="field-estimate" class="secondary">Ước tính dung lượng ảnh</button></div>
+<p id="field-estimate-status" class="note" role="status" aria-live="polite">Chưa tính dung lượng.</p>
+</section>
+<section class="panel">
+<h2>06 / Phục hồi độc lập từ file backup</h2>
 <p class="note">Dùng khi cần phục hồi trên thiết bị hoặc trình duyệt mới. Chức năng chỉ ghi vào IndexedDB trống; không cần localStorage nguồn và không ghi đè dữ liệu đích.</p>
 <input id="restore-file" type="file" accept="application/json,.json">
 <label style="display:block;margin-top:14px"><input id="restore-confirm" type="checkbox" disabled> Tôi đã chọn đúng file backup của dự án, hiểu rằng thao tác sẽ tạo dữ liệu trong IndexedDB trống và đồng ý phục hồi.</label>
@@ -95,6 +114,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
 import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
 import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
+import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -305,6 +325,47 @@ $('restore-start').addEventListener('click', async () => {
     $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
     $('restore-confirm').checked = false;
   }
+});
+$('field-inspect').addEventListener('click', async () => {
+  $('field-status').textContent = 'Đang kiểm tra API thiết bị, không yêu cầu quyền…';
+  try {
+    const report = await inspectFieldDeviceReadiness();
+    $('field-status').textContent = report.readiness_label;
+    $('field-report').style.display = 'block';
+    $('field-report').textContent = JSON.stringify(report, null, 2);
+  } catch (error) {
+    $('field-status').textContent = 'Lỗi kiểm tra: ' + error.message;
+  }
+});
+$('field-camera').addEventListener('click', async () => {
+  $('field-status').textContent = 'Đang yêu cầu quyền camera. Cho phép trên cửa sổ trình duyệt nếu được hỏi…';
+  try {
+    const result = await requestCameraReadinessTest();
+    $('field-status').textContent = 'CAMERA OK · ' + result.track_count + ' video track đã mở và được đóng ngay sau phép thử.';
+  } catch (error) { $('field-status').textContent = 'CAMERA CHƯA ĐẠT · ' + error.message; }
+});
+$('field-gps').addEventListener('click', async () => {
+  $('field-status').textContent = 'Đang yêu cầu quyền định vị và lấy độ chính xác GPS. Không lưu tọa độ…';
+  try {
+    const result = await requestLocationReadinessTest();
+    $('field-status').textContent = 'GPS OK · Độ chính xác báo cáo: ' +
+      (result.accuracy_m === null ? 'không rõ' : result.accuracy_m + ' m') +
+      '. Tọa độ không được lưu.';
+    $('field-report').style.display = 'block';
+    $('field-report').textContent = JSON.stringify(result, null, 2);
+  } catch (error) { $('field-status').textContent = 'GPS CHƯA ĐẠT · ' + error.message; }
+});
+$('field-estimate').addEventListener('click', () => {
+  try {
+    const estimate = estimateFieldStorage({
+      photosPerDay: Number($('field-photos').value),
+      averagePhotoBytes: Number($('field-photo-mb').value) * 1024 * 1024,
+      surveyDays: Number($('field-days').value),
+      reserveRatio: Number($('field-reserve').value) / 100
+    });
+    $('field-estimate-status').textContent = 'Khuyến nghị dung lượng cho ảnh: ' + fmt(estimate.recommended_bytes) +
+      ' (đã gồm ' + Math.round(estimate.reserve_ratio * 100) + '% dự phòng). ' + estimate.note;
+  } catch (error) { $('field-estimate-status').textContent = 'Thông số chưa hợp lệ: ' + error.message; }
 });
 $('run-diagnostics').addEventListener('click', async () => {
   $('diagnostics-status').textContent = 'Đang kiểm tra các API và dung lượng…';
