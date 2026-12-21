@@ -31,3 +31,13 @@ The CI pipeline must pass both `node-tests` and `postgres-schema` for the featur
 - The restore must reject the backup before any write occurs; the media store must remain empty.
 - The valid backup is then restored and verified, and a second restore into the now non-empty media store must be refused.
 - This test uses generated synthetic image bytes only. It does not test physical storage failure or cross-device hardware compatibility.
+
+
+### C.7.3 — Full project snapshot integrity
+
+- Portable project backup export now creates a SHA-256 manifest over the canonicalized complete snapshot: survey records (including embedded legacy photo data URLs), household entities, and folder names.
+- Restore recalculates the manifest before opening a write transaction. Missing, unsupported, altered, or count-mismatched snapshot manifests are rejected with the target database untouched.
+- The media-specific SHA-256 manifest remains separate and continues to verify decoded image bytes and MIME/size metadata. The two manifests protect different layers.
+- Canonicalization sorts object keys and entity collections by stable IDs; array order and values inside each entity remain significant.
+- E2E tests cover key-order stability, changed household and survey fields, and rejection before any target writes. Synthetic test data only.
+- SHA-256 detects accidental or post-export tampering relative to the manifest; it is not a digital signature or proof of who created the backup. An attacker able to replace both payload and manifest can recompute it. Signed backups and key management remain future security work.
