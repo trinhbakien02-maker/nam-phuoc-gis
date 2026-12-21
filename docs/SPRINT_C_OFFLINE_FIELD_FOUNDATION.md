@@ -41,3 +41,15 @@ Playwright tests cover:
 - real IndexedDB v1-to-v2 upgrade with pre-existing record preservation.
 
 Before production adoption, implement an explicit dual-write/cutover plan, test on real iOS/Android browsers, verify storage quota and backup/restore, and approve a server sync/security design. Keep the original localStorage source untouched until the migration is independently verified.
+
+
+## Sprint C.2 — Local-first repository (opt-in foundation)
+
+- Added `src/storage/local-first-repository.js`.
+- `saveLocalEntity()` writes a record/household, local revision metadata and matching outbox item in one IndexedDB readwrite transaction.
+- Uses optimistic revision checking. A stale `expected_revision` returns a conflict and aborts the transaction without changing the entity or adding an outbox item.
+- Idempotency-key lookup prevents duplicate queued operations.
+- `readLocalEntity()` returns the entity and its local revision.
+- This module is deliberately not wired into the production-facing PHOTO-TO-GIS UI. Existing LocalStorage workflows remain the active app path until a separately reviewed dual-write and reconciliation phase is complete.
+- Folder persistence, media Blob extraction, service-worker caching, automatic retry, remote sync and cross-device conflict resolution remain out of scope.
+- Automated tests cover atomic entity/outbox writes, stale revision refusal and validation.
