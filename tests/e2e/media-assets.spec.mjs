@@ -137,14 +137,21 @@ test('portable media manifest validates SHA-256 and restores only into an empty 
       req.onsuccess = resolve; req.onerror = () => reject(req.error);
       req.onblocked = () => reject(new Error('delete blocked'));
     });
+    let tamperedRestoreRefused = false;
+    try { await media.restoreMediaBackupToEmptyStore(tampered); }
+    catch { tamperedRestoreRefused = true; }
+    const emptyAfterTamperedAttempt = await media.getMediaStorageSummary();
     const restored = await media.restoreMediaBackupToEmptyStore(envelope);
     let refused = false;
     try { await media.restoreMediaBackupToEmptyStore(envelope); } catch { refused = true; }
     const asset = await media.getMediaAsset('backup-media');
-    return { inspected, tamperedReport, restored, refused, integrity: asset.integrity.ok };
+    return { inspected, tamperedReport, tamperedRestoreRefused, emptyAfterTamperedAttempt,
+      restored, refused, integrity: asset.integrity.ok };
   });
   expect(result.inspected.ok).toBe(true);
   expect(result.tamperedReport.ok).toBe(false);
+  expect(result.tamperedRestoreRefused).toBe(true);
+  expect(result.emptyAfterTamperedAttempt.count).toBe(0);
   expect(result.restored.status).toBe('restored_and_verified');
   expect(result.refused).toBe(true);
   expect(result.integrity).toBe(true);
