@@ -111,3 +111,33 @@ test('migration console blocks backup when opened on an origin without legacy re
   await expect(page.locator('#invalid')).toHaveText('1');
   await expect(page.getByRole('button', { name: 'Tải bản sao lưu JSON' })).toBeDisabled();
 });
+
+test('migration refuses a source changed after backup selection', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([{ id: 'freshness-record' }]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Khảo sát chung']));
+  });
+  await page.goto('/migration-console.html');
+  await page.locator('#backup-file').setInputFiles({
+    name: 'freshness-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'freshness-record' }], households: [], folders: ['Khảo sát chung']
+    }))
+  });
+  await expect(page.locator('#backup-check')).toContainText('khớp toàn bộ');
+  await page.locator('#operator-confirm').check();
+  await page.evaluate(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([{ id: 'freshness-record', changed: true }]));
+  });
+  await page.getByRole('button', { name: 'Sao chép sang IndexedDB và đối chiếu' }).click();
+  await expect(page.locator('#migration-result')).toContainText('nguồn thay đổi');
+  await expect(page.locator('#backup-check')).toContainText('Nguồn đã thay đổi');
+  const target = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    return store.getSnapshot();
+  });
+  expect(target.records).toHaveLength(0);
+});
