@@ -84,3 +84,12 @@ Automated browser tests cover known SHA-256 bytes, changed image content, and th
 - The Migration Console has a separate operator-confirmed restore panel. It does not depend on the presence of the original localStorage source. The operator must select a backup file and explicitly confirm before restore starts.
 - Automated tests use synthetic records containing separate EXIF/device coordinates, GPS review history, flood observations, risk-review fields and a priority-assessment draft. They also verify refusal on non-empty targets and unsupported project/schema.
 - This is a browser-level recovery drill in CI, not yet a real-device, large-photo, browser-profile-loss or cross-browser restore certification. Keep the original backup file and do not treat this as approval to cut over production.
+
+
+## Sprint B.7 — backup authenticity-by-integrity and stress tests
+
+- Newly exported portable backups now embed an export-time `media_manifest` containing SHA-256 digest, byte size and MIME type for each thumbnail, keyed by record ID.
+- Restore requires this embedded manifest and recalculates the manifest from the selected backup file before touching IndexedDB. A missing manifest or any changed/missing/unexpected image is rejected with the target untouched.
+- The restore panel creates this manifest during backup export. Existing older backup files without an export-time manifest remain readable as JSON but are not accepted by the strict restore operation; re-export a fresh backup from the source device.
+- Browser tests include a 4 MiB image payload, a tampered image after manifest creation, missing manifest, and a synchronous structured-clone failure. The failure test confirms that the IndexedDB transaction leaves no partial records, households, folders or restore marker.
+- Quota exhaustion and abrupt browser/process termination cannot be reliably simulated as deterministic cross-browser CI tests with the current static Playwright setup. These remain mandatory manual device drills. The application must preserve the backup file and must not automatically delete the original source.
