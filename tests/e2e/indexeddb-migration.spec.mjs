@@ -426,6 +426,7 @@ test('portable backup restores into empty IndexedDB and verifies all records and
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
       exported_at: '2026-12-01T00:00:00.000Z', ...source
     };
+    backup.snapshot_manifest = await store.createSnapshotIntegrityManifest(backup);
     backup.media_manifest = await store.createMediaIntegrityReport(backup);
     const outcome = await store.restoreBackupToEmptyDatabase(backup);
     const restored = await store.getSnapshot();
@@ -493,11 +494,12 @@ test('portable backup restore detects changed photo bytes against its export-tim
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...original,
       media_manifest: await store.createMediaIntegrityReport(original)
     };
+    backup.snapshot_manifest = await store.createSnapshotIntegrityManifest(backup);
     backup.records[0].thumb = 'data:image/png;base64,WFla';
     const outcome = await store.restoreBackupToEmptyDatabase(backup);
     return { outcome, target: await store.getSnapshot() };
   });
-  expect(result.outcome.status).toBe('backup_media_mismatch');
+  expect(result.outcome.status).toBe('backup_snapshot_mismatch');
   expect(result.outcome.target_untouched).toBe(true);
   expect(result.target.records).toHaveLength(0);
 });
@@ -510,6 +512,7 @@ test('portable backup restore requires export-time SHA-256 manifest', async ({ p
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
       records: [{ id: 'no-manifest' }], households: [], folders: []
     };
+    backup.snapshot_manifest = await store.createSnapshotIntegrityManifest(backup);
     const outcome = await store.restoreBackupToEmptyDatabase(backup);
     return { outcome, target: await store.getSnapshot() };
   });
@@ -582,3 +585,49 @@ test('restore transaction abort leaves no partial records or restore marker', as
   expect(result.snapshot.folders).toHaveLength(0);
   expect(result.marker).toBeNull();
 });
+
+
+test('portable project backup rejects altered household and survey fields before restore', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const original = {
+      records: [{ id: 'integrity-record', surveyData: { flood_depth_cm: 20 } }],
+      households: [{ household_id: 'integrity-house', name: 'Synthetic household', status: 'provisional' }],
+      folders: ['Khảo sát chung']
+    };
+    const backup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...original,
+      snapshot_manifest: await store.createSnapshotIntegrityManifest(original),
+      media_manifest: await store.createMediaIntegrityReport(original)
+    };
+    backup.households[0].name = 'Altered synthetic household';
+    backup.records[0].surveyData.flood_depth_cm = 99;
+    const outcome = await store.restoreBackupToEmptyDatabase(backup);
+    return { outcome, snapshot: await store.getSnapshot() };
+  });
+  expect(result.outcome.status).toBe('backup_snapshot_mismatch');
+  expect(result.outcome.target_untouched).toBe(true);
+  expect(result.outcome.snapshot_verification.ok).toBe(false);
+  expect(result.snapshot.records).toHaveLength(0);
+  expect(result.snapshot.households).toHaveLength(0);
+});
+
+test('snapshot SHA-256 manifest is stable across object key ordering and detects content edits', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const first = { records: [{ id: 'stable', a: 1, b: 2 }], households: [{ household_id: 'h1', status: 'draft' }], folders: ['Khảo sát chung'] };
+    const reordered = { folders: ['Khảo sát chung'], households: [{ status: 'draft', household_id: 'h1' }], records: [{ b: 2, id: 'stable', a: 1 }] };
+    const manifest = await store.createSnapshotIntegrityManifest(first);
+    const same = await store.compareSnapshotIntegrityManifests(manifest, reordered);
+    const changed = await store.compareSnapshotIntegrityManifests(manifest, {
+      ...first, households: [{ household_id: 'h1', status: 'verified' }]
+    });
+    return { manifest, same, changed };
+  });
+  expect(result.manifest.supported).toBe(true);
+  expect(result.same.ok).toBe(true);
+  expect(result.changed.ok).toBe(false);
+});
+
