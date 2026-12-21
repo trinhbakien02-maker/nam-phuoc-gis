@@ -41,3 +41,11 @@ The CI pipeline must pass both `node-tests` and `postgres-schema` for the featur
 - Canonicalization sorts object keys and entity collections by stable IDs; array order and values inside each entity remain significant.
 - E2E tests cover key-order stability, changed household and survey fields, and rejection before any target writes. Synthetic test data only.
 - SHA-256 detects accidental or post-export tampering relative to the manifest; it is not a digital signature or proof of who created the backup. An attacker able to replace both payload and manifest can recompute it. Signed backups and key management remain future security work.
+
+
+### C.7.4 — Restore-console preflight
+
+- The restore console now verifies both the complete snapshot SHA-256 manifest and the independent media SHA-256 manifest before enabling operator confirmation.
+- Unsupported legacy portable envelopes without the new full-snapshot manifest are not accepted by this restore path; they must be re-exported using the updated console or handled through a separately reviewed legacy recovery procedure.
+- Browser tests cover a valid synthetic backup and a backup whose household data was changed after export. The tampered file is rejected before the operator can confirm restore.
+- The actual restore routine still repeats integrity verification and refuses to overwrite a non-empty IndexedDB target.
