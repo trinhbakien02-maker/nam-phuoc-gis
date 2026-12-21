@@ -81,7 +81,16 @@ const fmt = value => {
   if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
   return (value / 1024 / 1024).toFixed(2) + ' MB';
 };
+function invalidateBackup(message = 'Cần chọn lại file backup sau khi kiểm tra nguồn.') {
+  verifiedBackup = null;
+  $('backup-file').value = '';
+  $('operator-confirm').checked = false;
+  $('operator-confirm').disabled = true;
+  $('migrate').disabled = true;
+  $('backup-check').textContent = message;
+}
 function showError(error) {
+  invalidateBackup('Nguồn chưa sẵn sàng; không thể dùng backup đã chọn.');
   $('status').className = 'status error';
   $('status').textContent = 'Không thể kiểm tra';
   $('message').textContent = error.message || String(error);
@@ -89,6 +98,7 @@ function showError(error) {
   latestPreview = null;
 }
 async function refresh() {
+  invalidateBackup();
   $('message').textContent = 'Đang đọc dữ liệu nguồn…';
   $('backup').disabled = true;
   try {
@@ -106,12 +116,12 @@ async function refresh() {
     $('duplicate-records').textContent = v.duplicateRecordIds;
     $('duplicate-households').textContent = v.duplicateHouseholdIds;
     $('duplicate-folders').textContent = v.duplicateFolders;
-    $('invalid').textContent = v.invalidRecords + v.invalidHouseholds + v.invalidFolders;
+    $('invalid').textContent = v.missingRecordsSource + v.invalidRecords + v.invalidHouseholds + v.invalidFolders;
     const issues = Object.values(v).reduce((sum, n) => sum + n, 0);
     $('status').className = issues ? 'status error' : 'status';
     $('status').textContent = issues ? 'Cần rà soát dữ liệu' : 'Cấu trúc dữ liệu đạt kiểm tra sơ bộ';
     $('warnings').innerHTML = issues
-      ? '<div class="warning danger">Phát hiện ' + issues + ' vấn đề. Chức năng tải backup bị khóa để tránh tạo bản sao từ dữ liệu chưa hợp lệ.</div>'
+      ? '<div class="warning danger">Phát hiện ' + issues + ' vấn đề (bao gồm thiếu khóa dữ liệu khảo sát nếu có). Chức năng tải backup bị khóa để tránh tạo bản sao từ dữ liệu chưa hợp lệ.</div>'
       : '<div class="warning">Đây là kiểm tra cấu trúc và tính nhất quán cơ bản, không thay thế đối chiếu thủ công với thiết bị nguồn.</div>';
     $('backup').disabled = issues > 0;
     $('message').textContent = 'Đã kiểm tra xong. Dữ liệu nguồn chưa bị thay đổi.';
