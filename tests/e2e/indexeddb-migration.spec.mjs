@@ -352,3 +352,52 @@ test('backup-gated migration re-verifies an already migrated matching snapshot',
   expect(result.second.status).toBe('verified');
   expect(result.second.migration.status).toBe('already_migrated');
 });
+
+
+test('media integrity manifest verifies image bytes with SHA-256', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = { records: [
+      { id: 'media-a', thumb: 'data:image/png;base64,QUJD' },
+      { id: 'media-b', thumb: 'data:image/jpeg;base64,REVG' },
+      { id: 'no-image' }
+    ], households: [], folders: [] };
+    const identical = await store.createMediaIntegrityReport(source);
+    const changed = await store.createMediaIntegrityReport({
+      ...source,
+      records: source.records.map(record => record.id === 'media-a'
+        ? { ...record, thumb: 'data:image/png;base64,WFla' } : record)
+    });
+    return {
+      identical,
+      changed,
+      comparison: store.compareMediaManifests(identical, changed)
+    };
+  });
+  expect(result.identical.supported).toBe(true);
+  expect(result.identical.ok).toBe(true);
+  expect(result.identical.image_count).toBe(2);
+  expect(result.identical.manifest[0].byte_size).toBe(3);
+  expect(result.identical.manifest[0].sha256).toBe('b5d4045c3f466fa91fe2cc6abe79232a1a57cdf104f7a26e716e0a1e2789df78');
+  expect(result.comparison.ok).toBe(false);
+  expect(result.comparison.changed).toContain('media-a');
+});
+
+test('backup-gated migration includes SHA-256 media verification', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = {
+      records: [{ id: 'media-migrate', thumb: 'data:image/png;base64,QUJD' }],
+      households: [], folders: []
+    };
+    const backup = { project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5', ...source };
+    return store.migrateAndVerifySnapshot(source, backup);
+  });
+  expect(result.status).toBe('verified');
+  expect(result.media_verification.algorithm).toBe('SHA-256');
+  expect(result.media_verification.ok).toBe(true);
+  expect(result.media_manifest.source.manifest[0].sha256)
+    .toBe(result.media_manifest.target.manifest[0].sha256);
+});
