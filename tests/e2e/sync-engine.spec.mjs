@@ -72,3 +72,22 @@ test('sync engine marks transport failures retryable and rejects malformed ackno
   expect(report.row.attempts).toBe(1);
   expect(report.row.last_error).toBe('offline');
 });
+
+
+test('failed changes can be explicitly requeued with the same idempotency key', async ({ page }) => {
+  await page.goto('/');
+  const report = await page.evaluate(async () => {
+    const repo = await import('/src/storage/local-first-repository.js');
+    const sync = await import('/src/storage/sync-engine.js');
+    const outbox = await import('/src/storage/offline-outbox.js');
+    await repo.saveLocalEntity({ entity_type: 'record', operation: 'create',
+      idempotency_key: 'retry-same-key', entity: { id: 'retry-record' } });
+    await sync.syncPendingChanges({ transport: { async pushChange() { throw new Error('offline'); } } });
+    const queued = await sync.requeueFailedChanges({ limit: 1 });
+    const row = (await outbox.listOfflineChanges())[0];
+    return { queued, row };
+  });
+  expect(report.queued.requeued).toBe(1);
+  expect(report.row.status).toBe('pending');
+  expect(report.row.idempotency_key).toBe('retry-same-key');
+});
