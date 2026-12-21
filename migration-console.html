@@ -147,7 +147,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 </main>
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
-import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, createSnapshotIntegrityManifest, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
+import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, createSnapshotIntegrityManifest, compareSnapshotIntegrityManifests, compareMediaManifests, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
 import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
 import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
@@ -334,13 +334,21 @@ $('restore-file').addEventListener('change', async event => {
   try {
     const envelope = JSON.parse(await file.text());
     if (envelope.project !== 'NAM PHUOC 2027' ||
-        !['PHOTO-TO-GIS-1.5','PHOTO-TO-GIS-1.4'].includes(envelope.schema) ||
+        envelope.schema !== 'PHOTO-TO-GIS-1.5' ||
         !Array.isArray(envelope.records) || !Array.isArray(envelope.households) ||
         !Array.isArray(envelope.folders)) {
-      throw new Error('File không đúng dự án, schema hoặc cấu trúc backup.');
+      throw new Error('File không đúng dự án, schema PHOTO-TO-GIS-1.5 hoặc cấu trúc backup.');
+    }
+    const snapshotCheck = await compareSnapshotIntegrityManifests(envelope.snapshot_manifest, envelope);
+    if (!snapshotCheck.supported || !snapshotCheck.ok) {
+      throw new Error('Manifest SHA-256 toàn snapshot không hợp lệ hoặc dữ liệu đã thay đổi.');
+    }
+    const mediaCheck = await compareMediaManifests(envelope.media_manifest, await createMediaIntegrityReport(envelope));
+    if (!mediaCheck.supported || !mediaCheck.ok) {
+      throw new Error('Manifest SHA-256 ảnh không hợp lệ hoặc dữ liệu ảnh đã thay đổi.');
     }
     restoreEnvelope = envelope;
-    $('restore-status').textContent = 'Đã đọc backup hợp lệ: ' + envelope.records.length +
+    $('restore-status').textContent = 'Đã kiểm tra SHA-256 dữ liệu và ảnh: ' + envelope.records.length +
       ' records, ' + envelope.households.length + ' households, ' + envelope.folders.length + ' folders. Chưa ghi dữ liệu.';
     $('restore-confirm').disabled = false;
   } catch (error) {
