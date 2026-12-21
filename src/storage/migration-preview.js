@@ -46,6 +46,7 @@ export function readLegacySnapshot(storage = globalThis.localStorage) {
       bytes: records.bytes + households.bytes + folders.bytes
     },
     validation: {
+      missingRecordsSource: records.present ? 0 : 1,
       invalidRecords, invalidHouseholds, invalidFolders,
       duplicateRecordIds, duplicateHouseholdIds, duplicateFolders
     },
