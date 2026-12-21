@@ -286,6 +286,65 @@ export function createMigrationAcceptanceReport(expectedInput, actualInput) {
   };
 }
 
+
+export async function createMediaIntegrityReport(input) {
+  const snapshot = normalizeSnapshot(input);
+  if (!globalThis.crypto?.subtle || typeof fetch !== 'function') {
+    return { supported: false, ok: false, algorithm: 'SHA-256', error: 'Trình duyệt không hỗ trợ Web Crypto SHA-256 hoặc giải mã data URL.' };
+  }
+  const manifest = [];
+  const invalid = [];
+  for (const record of [...snapshot.records].sort((a, b) => a.id.localeCompare(b.id))) {
+    const dataUrl = record.thumb;
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) continue;
+    try {
+      const response = await fetch(dataUrl);
+      if (!response.ok) throw new Error('Không giải mã được data URL.');
+      const bytes = await response.arrayBuffer();
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+      const sha256 = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
+      const mime = dataUrl.slice(5, dataUrl.indexOf(';') > -1 ? dataUrl.indexOf(';') : dataUrl.indexOf(','));
+      manifest.push({ record_id: record.id, mime_type: mime, byte_size: bytes.byteLength, sha256 });
+    } catch (error) {
+      invalid.push({ record_id: record.id, error: error?.message || 'Không thể tạo checksum.' });
+    }
+  }
+  return {
+    supported: true,
+    ok: invalid.length === 0,
+    algorithm: 'SHA-256',
+    image_count: manifest.length,
+    total_bytes: manifest.reduce((sum, item) => sum + item.byte_size, 0),
+    invalid,
+    manifest
+  };
+}
+
+export function compareMediaManifests(expected, actual) {
+  if (!expected?.supported || !actual?.supported) {
+    return { supported: false, ok: false, reason: 'Không thể xác minh SHA-256 ở một trong hai phía.' };
+  }
+  const left = new Map(expected.manifest.map(item => [item.record_id, item]));
+  const right = new Map(actual.manifest.map(item => [item.record_id, item]));
+  const missing = [...left.keys()].filter(id => !right.has(id));
+  const unexpected = [...right.keys()].filter(id => !left.has(id));
+  const changed = [...left.keys()].filter(id => right.has(id) &&
+    (left.get(id).sha256 !== right.get(id).sha256 ||
+     left.get(id).byte_size !== right.get(id).byte_size ||
+     left.get(id).mime_type !== right.get(id).mime_type));
+  const invalid = [...(expected.invalid || []), ...(actual.invalid || [])];
+  return {
+    supported: true,
+    ok: !missing.length && !unexpected.length && !changed.length && !invalid.length,
+    algorithm: 'SHA-256',
+    expected_image_count: expected.image_count,
+    actual_image_count: actual.image_count,
+    expected_total_bytes: expected.total_bytes,
+    actual_total_bytes: actual.total_bytes,
+    missing, unexpected, changed, invalid
+  };
+}
+
 export async function writeMigrationVerification(status) {
   const db = await openDatabase();
   try {
@@ -318,10 +377,18 @@ export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope) {
     return { status: 'conflict', migration, source_untouched: true };
   }
   const verification = await verifySnapshot(source);
+  const sourceMedia = await createMediaIntegrityReport(source);
+  const targetSnapshot = await getSnapshot();
+  const targetMedia = await createMediaIntegrityReport(targetSnapshot);
+  const mediaVerification = compareMediaManifests(sourceMedia, targetMedia);
+  verification.media = mediaVerification;
+  verification.ok = verification.ok && mediaVerification.ok;
   await writeMigrationVerification(verification);
   return {
     status: verification.ok ? 'verified' : 'verification_failed',
-    migration, verification, source_untouched: true,
+    migration, verification, media_verification: mediaVerification,
+    media_manifest: { source: sourceMedia, target: targetMedia },
+    source_untouched: true,
     recovery: verification.ok ? null : 'Giữ nguyên localStorage và IndexedDB để kiểm tra thủ công; không tự động xóa hoặc rollback.'
   };
 }
