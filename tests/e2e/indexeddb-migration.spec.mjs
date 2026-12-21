@@ -37,6 +37,28 @@ test('copies a legacy snapshot to IndexedDB and verifies all entity IDs', async 
   expect(result.saved.folders.sort()).toEqual(['Khảo sát chung', 'Khảo sát thiết kế'].sort());
 });
 
+test('migration preserves exact folder labels while detecting normalized duplicates', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = { records: [], households: [], folders: [' Khảo sát chung '] };
+    const copied = await store.migrateLegacySnapshot(source);
+    const saved = await store.getSnapshot();
+    let duplicateRejected = false;
+    try {
+      await store.migrateLegacySnapshot({
+        records: [], households: [], folders: ['Khảo sát chung', ' khảo sát chung ']
+      });
+    } catch (error) {
+      duplicateRejected = /trùng nhau sau chuẩn hóa/.test(error.message);
+    }
+    return { copied, saved, duplicateRejected };
+  });
+  expect(result.copied.status).toBe('copied');
+  expect(result.saved.folders).toEqual([' Khảo sát chung ']);
+  expect(result.duplicateRejected).toBe(true);
+});
+
 test('IndexedDB migration is idempotent and refuses a different source snapshot', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {
