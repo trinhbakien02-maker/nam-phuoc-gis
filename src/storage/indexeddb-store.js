@@ -148,18 +148,26 @@ export async function migrateLegacySnapshot(input) {
     const recordsStore = tx.objectStore('records');
     const householdsStore = tx.objectStore('households');
     const foldersStore = tx.objectStore('folders');
-    snapshot.records.forEach(record => recordsStore.add(record));
-    snapshot.households.forEach(household => householdsStore.add(household));
-    snapshot.folders.forEach(name => foldersStore.add({ name }));
-    tx.objectStore('meta').add({
-      key: 'legacy-localstorage-migration',
-      fingerprint: sourceFingerprint,
-      migrated_at: new Date().toISOString(),
-      record_count: snapshot.records.length,
-      household_count: snapshot.households.length,
-      folder_count: snapshot.folders.length,
-      mode: 'copy-only'
-    });
+    try {
+      snapshot.records.forEach(record => recordsStore.add(record));
+      snapshot.households.forEach(household => householdsStore.add(household));
+      snapshot.folders.forEach(name => foldersStore.add({ name }));
+      tx.objectStore('meta').add({
+        key: 'legacy-localstorage-migration',
+        fingerprint: sourceFingerprint,
+        migrated_at: new Date().toISOString(),
+        record_count: snapshot.records.length,
+        household_count: snapshot.households.length,
+        folder_count: snapshot.folders.length,
+        mode: 'copy-only'
+      });
+    } catch (error) {
+      // A synchronous DataCloneError (or other request-queueing failure) must
+      // abort the whole write transaction, including any earlier queued adds.
+      try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      await writeDone.catch(() => {});
+      throw error;
+    }
     await writeDone;
     return { status: 'copied', fingerprint: sourceFingerprint };
   } finally {
