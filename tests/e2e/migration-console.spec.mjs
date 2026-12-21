@@ -73,3 +73,41 @@ test('migration console requires a matching reselected backup and explicit opera
   const source = await page.evaluate(() => localStorage.getItem('np27_gis_v12'));
   expect(JSON.parse(source)[0].id).toBe('gate-record');
 });
+
+test('refresh invalidates previously verified backup and operator confirmation', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([{ id: 'refresh-gate-record' }]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Khảo sát chung']));
+  });
+  await page.goto('/migration-console.html');
+  await page.locator('#backup-file').setInputFiles({
+    name: 'refresh-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'refresh-gate-record' }], households: [], folders: ['Khảo sát chung']
+    }))
+  });
+  await expect(page.locator('#backup-check')).toContainText('khớp toàn bộ');
+  await page.locator('#operator-confirm').check();
+  await expect(page.getByRole('button', { name: 'Sao chép sang IndexedDB và đối chiếu' })).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Kiểm tra lại dữ liệu' }).click();
+  await expect(page.locator('#backup-file')).toHaveValue('');
+  await expect(page.locator('#operator-confirm')).not.toBeChecked();
+  await expect(page.locator('#operator-confirm')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Sao chép sang IndexedDB và đối chiếu' })).toBeDisabled();
+  await expect(page.locator('#backup-check')).toContainText('Cần chọn lại file backup');
+});
+
+test('migration console blocks backup when opened on an origin without legacy records key', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Khảo sát chung']));
+  });
+  await page.goto('/migration-console.html');
+  await expect(page.locator('#status')).toContainText('Cần rà soát');
+  await expect(page.locator('#invalid')).toHaveText('1');
+  await expect(page.getByRole('button', { name: 'Tải bản sao lưu JSON' })).toBeDisabled();
+});
