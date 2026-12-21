@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs/promises';
 
 test('migration console reports local data and exports a portable backup without changing source', async ({ page }) => {
   const pageErrors = [];
@@ -28,6 +29,13 @@ test('migration console reports local data and exports a portable backup without
   await page.getByRole('button', { name: 'Tải bản sao lưu JSON' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^nam-phuoc-gis-backup-.*\.json$/);
+  const backupPath = await download.path();
+  const exported = JSON.parse(await fs.readFile(backupPath, 'utf8'));
+  expect(exported.snapshot_manifest.algorithm).toBe('SHA-256');
+  expect(exported.snapshot_manifest.ok).toBe(true);
+  expect(exported.snapshot_manifest.counts).toEqual({ records: 1, households: 1, folders: 1 });
+  expect(exported.media_manifest.algorithm).toBe('SHA-256');
+  expect(exported.media_manifest.ok).toBe(true);
   const after = await page.evaluate(() => [
     localStorage.getItem('np27_gis_v12'),
     localStorage.getItem('np27_gis_v12_households'),
