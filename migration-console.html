@@ -73,7 +73,8 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
 import { getSnapshot, migrateAndVerifySnapshot } from './src/storage/indexeddb-store.js';
 const $ = id => document.getElementById(id);
-let latestPreview = null;\nlet verifiedBackup = null;
+let latestPreview = null;
+let verifiedBackup = null;
 const fmt = value => {
   if (!Number.isFinite(value)) return 'Không khả dụng';
   if (value < 1024) return value + ' B';
