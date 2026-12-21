@@ -393,6 +393,97 @@ export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope) {
   };
 }
 
+
+/**
+ * Restore a portable project backup into an empty IndexedDB database only.
+ * Never clears, overwrites, or merges an existing target.
+ */
+export async function restoreBackupToEmptyDatabase(backupEnvelope) {
+  if (!backupEnvelope || backupEnvelope.project !== 'NAM PHUOC 2027' ||
+      !['PHOTO-TO-GIS-1.5', 'PHOTO-TO-GIS-1.4'].includes(backupEnvelope.schema)) {
+    throw new TypeError('File backup không đúng dự án hoặc schema được hỗ trợ.');
+  }
+  const snapshot = normalizeSnapshot(backupEnvelope);
+  const sourceMedia = await createMediaIntegrityReport(snapshot);
+  if (!sourceMedia.supported || !sourceMedia.ok) {
+    return { status: 'backup_media_invalid', media_verification: sourceMedia, target_untouched: true };
+  }
+  const db = await openDatabase();
+  try {
+    const check = db.transaction(STORE_NAMES, 'readonly');
+    const checkDone = transactionDone(check);
+    const [recordCount, householdCount, folderCount, migrationMarker, restoreMarker] = await Promise.all([
+      requestResult(check.objectStore('records').count()),
+      requestResult(check.objectStore('households').count()),
+      requestResult(check.objectStore('folders').count()),
+      requestResult(check.objectStore('meta').get('legacy-localstorage-migration')),
+      requestResult(check.objectStore('meta').get('portable-backup-restore'))
+    ]);
+    await checkDone;
+    if (recordCount + householdCount + folderCount > 0 || migrationMarker || restoreMarker) {
+      return {
+        status: 'target_not_empty',
+        counts: { records: recordCount, households: householdCount, folders: folderCount },
+        target_untouched: true
+      };
+    }
+
+    const tx = db.transaction(STORE_NAMES, 'readwrite');
+    const done = transactionDone(tx);
+    try {
+      snapshot.records.forEach(record => tx.objectStore('records').add(record));
+      snapshot.households.forEach(household => tx.objectStore('households').add(household));
+      snapshot.folders.forEach(name => tx.objectStore('folders').add({ name }));
+      tx.objectStore('meta').add({
+        key: 'portable-backup-restore',
+        status: 'restore_started',
+        restored_at: new Date().toISOString(),
+        record_count: snapshot.records.length,
+        household_count: snapshot.households.length,
+        folder_count: snapshot.folders.length,
+        source_exported_at: backupEnvelope.exported_at || null,
+        source_schema: backupEnvelope.schema
+      });
+    } catch (error) {
+      try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      await done.catch(() => {});
+      throw error;
+    }
+    await done;
+  } finally {
+    db.close();
+  }
+
+  const verification = await verifySnapshot(snapshot);
+  const targetMedia = await createMediaIntegrityReport(await getSnapshot());
+  const mediaVerification = compareMediaManifests(sourceMedia, targetMedia);
+  verification.media = mediaVerification;
+  verification.ok = verification.ok && mediaVerification.ok;
+  const verifyDb = await openDatabase();
+  try {
+    const tx = verifyDb.transaction(['meta'], 'readwrite');
+    const done = transactionDone(tx);
+    tx.objectStore('meta').put({
+      key: 'portable-backup-restore',
+      status: verification.ok ? 'restored_verified' : 'restored_verification_failed',
+      verified_at: new Date().toISOString(),
+      expected_fingerprint: verification.expected_fingerprint,
+      actual_fingerprint: verification.actual_fingerprint,
+      media_sha256_ok: mediaVerification.ok
+    });
+    await done;
+  } finally {
+    verifyDb.close();
+  }
+  return {
+    status: verification.ok ? 'restored_verified' : 'restored_verification_failed',
+    verification,
+    media_verification: mediaVerification,
+    target_untouched: false,
+    recovery: verification.ok ? null : 'Không xóa IndexedDB hoặc backup. Giữ nguyên hai bản và điều tra sai khác.'
+  };
+}
+
 export async function verifySnapshot(input) {
   const expected = normalizeSnapshot(input);
   const actual = await getSnapshot();
