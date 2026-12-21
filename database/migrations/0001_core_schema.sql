@@ -57,7 +57,8 @@ CREATE TABLE survey_events (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  project_id uuid NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
  household_id uuid,
- survey_group text NOT NULL CHECK (survey_group IN ('Khảo sát chung','Khảo sát chi tiết','Khảo sát thiết kế')),
+ -- NULL preserves legacy records whose survey group has not yet been classified.
+ survey_group text CHECK (survey_group IS NULL OR survey_group IN ('Khảo sát chung','Khảo sát chi tiết','Khảo sát thiết kế')),
  category text, survey_date timestamptz, enumerator_label text,
  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','submitted','reviewed','archived')),
  notes text, legacy_record_id text, legacy_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
