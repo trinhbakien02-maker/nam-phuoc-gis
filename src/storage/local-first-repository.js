@@ -73,7 +73,7 @@ export async function saveLocalEntity({ entity_type, entity, operation = 'update
     const nextRevision = currentRevision + 1;
     const savedEntity = { ...entity };
     entities.put(savedEntity);
-    meta.put({ key: revisionKey, revision: nextRevision, updated_at: now });
+    meta.put({ key: revisionKey, revision: nextRevision, updated_at: now, last_change_id: changeId, idempotency_key });
     const change = {
       change_id: changeId,
       idempotency_key,
