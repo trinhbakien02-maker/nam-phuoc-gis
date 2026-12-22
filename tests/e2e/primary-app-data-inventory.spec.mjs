@@ -22,7 +22,8 @@ test('D1.41 documents the primary app storage boundary without reading browser d
   expect(app).toContain("localStorage.setItem(KEY+'_folders',JSON.stringify(folders))");
   expect(app).toContain("pending.push({name:f.name,exif:g,thumb:t})");
   expect(app).toContain("thumb:p.thumb");
-  expect(app).toContain("records,households,folders");
+  // Match the actual current JSON export envelope, including its project/schema labels.
+  expect(app).toContain("JSON.stringify({project:'NAM PHUOC 2027',schema:'PHOTO-TO-GIS-1.5',folders,households,records}");
   expect(adapter).toContain("records: 'np27_gis_v12'");
   expect(adapter).toContain("households: 'np27_gis_v12_households'");
   expect(adapter).toContain("folders: 'np27_gis_v12_folders'");
