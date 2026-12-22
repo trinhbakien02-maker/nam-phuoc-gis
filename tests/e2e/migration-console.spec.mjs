@@ -255,3 +255,94 @@ test('operator-confirmed restore writes a valid portable snapshot and verifies i
   expect(snapshot.households[0].household_code).toBe('NP-RESTORE-01');
   expect(snapshot.folders).toContain('Khảo sát chung');
 });
+
+
+test('combined restore console requires two valid backups and explicit operator confirmation', async ({ page }) => {
+  await page.goto('/migration-console.html');
+  const backups = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const media = await import('/src/storage/media-assets.js');
+    await media.storeMediaAsset({
+      record_id: 'combined-ui-record', media_id: 'combined-ui-media',
+      blob: new Blob(['combined-ui-image'], { type: 'image/png' })
+    });
+    const project = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'combined-ui-record', thumb: 'data:image/png;base64,QUJD' }],
+      households: [{ household_id: 'combined-ui-house', status: 'provisional' }],
+      folders: ['Khảo sát chung']
+    };
+    project.snapshot_manifest = await store.createSnapshotIntegrityManifest(project);
+    project.media_manifest = await store.createMediaIntegrityReport(project);
+    const mediaBackup = await media.createMediaBackupEnvelope();
+    const db = await store.openDatabase();
+    const names = Array.from(db.objectStoreNames);
+    const tx = db.transaction(names, 'readwrite');
+    for (const name of names) tx.objectStore(name).clear();
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    return { project: JSON.stringify(project), media: JSON.stringify(mediaBackup) };
+  });
+  const projectFile = { name: 'project-backup.json', mimeType: 'application/json', buffer: Buffer.from(backups.project) };
+  const mediaFile = { name: 'media-backup.json', mimeType: 'application/json', buffer: Buffer.from(backups.media) };
+  await page.locator('#combined-project-file').setInputFiles(projectFile);
+  await page.locator('#combined-media-file').setInputFiles(mediaFile);
+  const preflight = page.getByRole('button', { name: 'Kiểm tra cả hai backup' });
+  await expect(preflight).toBeEnabled();
+  await preflight.click();
+  await expect(page.locator('#combined-status')).toContainText('PREFLIGHT ĐẠT');
+  await expect(page.locator('#combined-confirm')).toBeEnabled();
+  const restore = page.getByRole('button', { name: 'Phục hồi kết hợp hồ sơ + ảnh' });
+  await expect(restore).toBeDisabled();
+  await page.locator('#combined-confirm').check();
+  await expect(restore).toBeEnabled();
+  await restore.click();
+  await expect(page.locator('#combined-status')).toContainText('PHỤC HỒI THÀNH CÔNG');
+  const restored = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const media = await import('/src/storage/media-assets.js');
+    return { snapshot: await store.getSnapshot(), asset: await media.getMediaAsset('combined-ui-media') };
+  });
+  expect(restored.snapshot.records[0].id).toBe('combined-ui-record');
+  expect(restored.snapshot.households[0].household_id).toBe('combined-ui-house');
+  expect(restored.asset.integrity.ok).toBe(true);
+});
+
+test('combined restore console blocks a bundle with dangling media record links', async ({ page }) => {
+  await page.goto('/migration-console.html');
+  const backups = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const media = await import('/src/storage/media-assets.js');
+    await media.storeMediaAsset({
+      record_id: 'missing-record', media_id: 'dangling-ui-media',
+      blob: new Blob(['orphan-ui-image'], { type: 'image/png' })
+    });
+    const project = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'actual-record' }], households: [], folders: []
+    };
+    project.snapshot_manifest = await store.createSnapshotIntegrityManifest(project);
+    project.media_manifest = await store.createMediaIntegrityReport(project);
+    const mediaBackup = await media.createMediaBackupEnvelope();
+    return { project: JSON.stringify(project), media: JSON.stringify(mediaBackup) };
+  });
+  await page.locator('#combined-project-file').setInputFiles({
+    name: 'project.json', mimeType: 'application/json', buffer: Buffer.from(backups.project)
+  });
+  await page.locator('#combined-media-file').setInputFiles({
+    name: 'media.json', mimeType: 'application/json', buffer: Buffer.from(backups.media)
+  });
+  await page.getByRole('button', { name: 'Kiểm tra cả hai backup' }).click();
+  await expect(page.locator('#combined-status')).toContainText('PREFLIGHT KHÔNG ĐẠT');
+  await expect(page.locator('#combined-confirm')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Phục hồi kết hợp hồ sơ + ảnh' })).toBeDisabled();
+  const target = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    return store.getSnapshot();
+  });
+  expect(target.records).toHaveLength(0);
+});
