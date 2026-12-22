@@ -307,10 +307,27 @@ export function createMigrationAcceptanceReport(expectedInput, actualInput) {
     expected: expectedSummary,
     actual: actualSummary,
     summary_differences: summaryDifferences,
+    // Privacy-safe diagnostics: expose mismatch counts, never household IDs,
+    // record IDs, notes, coordinates, image payloads or other entity contents.
     entity_comparison: {
-      records: comparison.records,
-      households: comparison.households,
-      folders: comparison.folders
+      records: {
+        ok: comparison.records.ok,
+        missing_count: comparison.records.missing.length,
+        unexpected_count: comparison.records.unexpected.length,
+        changed_count: comparison.records.changed.length
+      },
+      households: {
+        ok: comparison.households.ok,
+        missing_count: comparison.households.missing.length,
+        unexpected_count: comparison.households.unexpected.length,
+        changed_count: comparison.households.changed.length
+      },
+      folders: {
+        ok: comparison.folders.ok,
+        missing_count: comparison.folders.missing.length,
+        unexpected_count: comparison.folders.unexpected.length,
+        changed_count: comparison.folders.changed.length
+      }
     },
     fingerprints: {
       expected: comparison.expected_fingerprint,
