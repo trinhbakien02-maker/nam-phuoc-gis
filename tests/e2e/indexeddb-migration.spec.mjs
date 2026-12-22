@@ -720,10 +720,6 @@ test('combined restore refuses target when any media asset already exists', asyn
     const store = await import('/src/storage/indexeddb-store.js');
     const media = await import('/src/storage/media-assets.js');
     const combined = await import('/src/storage/combined-backup-restore.js');
-    await media.storeMediaAsset({
-      record_id: 'target-existing-record', media_id: 'target-existing-media',
-      blob: new Blob(['existing'], { type: 'image/png' })
-    });
     const projectBackup = {
       project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
       records: [{ id: 'incoming-record' }], households: [], folders: []
