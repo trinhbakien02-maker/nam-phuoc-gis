@@ -61,7 +61,7 @@ test('D1.3 two isolated devices with the same base revision produce an explicit 
 });
 
 
-test('D1.3 interrupted batch preserves acknowledged, failed and not-yet-attempted changes', async ({ page }) => {
+test('D1.3 batch continues after a per-change transport failure and preserves each outcome', async ({ page }) => {
   await page.goto('/');
   const report = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
@@ -81,10 +81,11 @@ test('D1.3 interrupted batch preserves acknowledged, failed and not-yet-attempte
     const rows=(await outbox.listOfflineChanges()).filter(x=>x.idempotency_key.startsWith('d13-interrupt-'));
     return {result,attempts,rows};
   });
-  expect(report.attempts).toBe(2);
+  expect(report.attempts).toBe(3);
+  expect(report.result.selected).toBe(3);
   expect(report.result.synced).toBe(1);
-  expect(report.result.failed).toBe(1);
+  expect(report.result.failed).toBe(2);
   expect(report.rows.filter(x=>x.status==='synced')).toHaveLength(1);
-  expect(report.rows.filter(x=>x.status==='failed')).toHaveLength(1);
-  expect(report.rows.filter(x=>x.status==='pending')).toHaveLength(1);
+  expect(report.rows.filter(x=>x.status==='failed')).toHaveLength(2);
+  expect(report.rows.filter(x=>x.status==='pending')).toHaveLength(0);
 });
