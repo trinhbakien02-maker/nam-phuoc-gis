@@ -8,7 +8,10 @@ test('D1.3 two isolated devices with the same base revision produce an explicit 
   const pageA = await contextA.newPage();
   const pageB = await contextB.newPage();
   try {
-    await Promise.all([pageA.goto('/'), pageB.goto('/')]);
+    await Promise.all([
+      pageA.goto('/', { waitUntil:'domcontentloaded' }),
+      pageB.goto('/', { waitUntil:'domcontentloaded' })
+    ]);
     const seed = async (page, deviceId, title) => page.evaluate(async ({ deviceId, title }) => {
       const repo = await import('/src/storage/local-first-repository.js');
       const outbox = await import('/src/storage/offline-outbox.js');
@@ -64,7 +67,8 @@ test('D1.3 two isolated devices with the same base revision produce an explicit 
 
 
 test('D1.3 batch continues after a per-change transport failure and preserves each outcome', async ({ page }) => {
-  await page.goto('/');
+  // This test imports local modules only; do not wait for remote Leaflet/EXIF scripts.
+  await page.goto('/', { waitUntil:'domcontentloaded' });
   const report = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
     const sync = await import('/src/storage/sync-engine.js');
