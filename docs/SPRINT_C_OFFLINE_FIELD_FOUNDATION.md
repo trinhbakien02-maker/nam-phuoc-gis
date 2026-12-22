@@ -105,3 +105,14 @@ Before production adoption, implement an explicit dual-write/cutover plan, test 
 - Tests cover batch limits, accepted acknowledgements, conflict handling, transport failure and retry with stable idempotency.
 - Not implemented: real server transport, authentication/session management, TLS endpoint, server-side idempotency store, server authorization, pull/download of remote changes, cursor pagination, cross-device polling, background sync or conflict-free merge.
 - No sync endpoint is configured and no household data is sent anywhere by this code.
+
+### Sprint C.8 — Local-first entity operation guards
+
+- `saveLocalEntity()` now enforces operation/existence semantics inside the same IndexedDB readwrite transaction:
+  - `create` refuses to replace an entity that already exists.
+  - `update`, `archive` and `restore` refuse to create a missing entity.
+  - Rejected operations abort before entity, revision metadata or outbox writes.
+- Explicit `project_id` on either record or household payload must match `NAM PHUOC 2027`; otherwise the call is rejected.
+- Idempotency lookup remains first, so a replay with the same key returns the original change rather than being treated as a second create.
+- Added E2E coverage proving duplicate create and missing update do not mutate records or enqueue changes, and cross-project payloads are rejected.
+- This remains an opt-in repository module; the main PHOTO-TO-GIS app is not switched to this storage path.
