@@ -22,3 +22,37 @@ test('app shell and pinned UI dependencies remain available after offline reload
   expect(state.cacheNames.some(name => name.includes('shell-v1'))).toBe(true);
   await context.setOffline(false);
 });
+
+test('D1.35 keeps remote basemap and GIS data outside the offline app-shell caches', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => 'serviceWorker' in navigator);
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active);
+  await page.reload();
+  await page.waitForFunction(() => !!window.L);
+  await page.waitForFunction(async () => (await caches.keys()).some(key => key.includes('runtime-v1')));
+
+  const cacheAudit = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const entries = [];
+    for (const name of names) {
+      const cache = await caches.open(name);
+      const requests = await cache.keys();
+      for (const request of requests) entries.push({ cache: name, url: request.url });
+    }
+    return {
+      names,
+      entries,
+      remoteMapOrDataCached: entries.some(item =>
+        /tile\.openstreetmap\.org|arcgisonline\.com|basemaps\.cartocdn\.com|\/\/(?:[^/]*\.)?(?:geoserver|mapserver)\//i.test(item.url)
+      )
+    };
+  });
+
+  expect(cacheAudit.names.some(name => name.includes('shell-v1'))).toBe(true);
+  expect(cacheAudit.remoteMapOrDataCached).toBe(false);
+  expect(cacheAudit.entries.every(item =>
+    item.cache.includes('runtime-v1')
+      ? /(?:\.js(?:$|\?)|\.css(?:$|\?))/i.test(item.url)
+      : true
+  )).toBe(true);
+});
