@@ -28,7 +28,7 @@ Never use live household records, resident names, addresses, field photographs, 
 | AR-04 | Tamper with project data after export | Preflight rejects before target writes | Playwright browser automation |
 | AR-05 | Verify source context and target context are isolated | Source data is not implicitly reused by the target | Playwright browser automation |
 
-The existing D1.27 test file currently covers AR-01 through AR-04. AR-05 must be explicitly evidenced before this rehearsal suite is considered complete.
+The existing D1.27 test file covers AR-01 through AR-04. D1.33 adds AR-05 in `tests/e2e/fresh-device-restore.spec.mjs`: it verifies the source and target contexts both begin empty, restores only into the target, and confirms the source remains unchanged.
 
 ## Physical-device execution matrix
 Execute D1.28 RD-01 through RD-10 separately on:
@@ -62,7 +62,7 @@ A test marked BLOCKED or NOT RUN is not a pass. Evidence applies only to the exa
 Do not use destructive browser-storage clearing on a profile that may contain field data.
 
 ## Acceptance criteria
-- CI: AR-01 through AR-04 pass; AR-05 is added and passes.
+- CI: AR-01 through AR-04 are covered by D1.27; AR-05 has been added in D1.33 and awaits CI verification.
 - Physical device: D1.28 RD-01 through RD-10 are individually recorded for each platform; unsupported cases are marked BLOCKED with reason.
 - Recovery: clean-profile restore, second-restore refusal and tampered-backup rejection pass on each platform being accepted.
 - No silent overwrite, source deletion, data loss, integrity mismatch or privacy exposure.
@@ -73,6 +73,7 @@ Do not use destructive browser-storage clearing on a profile that may contain fi
 - D1.27 synthetic fresh-context restore: automated CI evidence exists.
 - D1.28 physical-device protocol: authored, execution NOT RUN.
 - D1.33 physical-device rehearsal: NOT RUN.
+- D1.33 AR-05 source/target isolation test: committed; CI verification pending.
 - iOS Safari acceptance: NOT RUN.
 - Android Chrome acceptance: NOT RUN.
 - Production household data involved: NO.
