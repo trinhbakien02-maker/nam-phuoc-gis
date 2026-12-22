@@ -67,3 +67,61 @@ test('legacy and IndexedDB adapters preserve the same synthetic snapshot in both
   expect(result.finalSnapshot.households[0].risk_review.water_level).toBe('high');
   expect(result.finalSnapshot.folders).toEqual(['Khảo sát chung', 'Ưu tiên kỹ thuật']);
 });
+
+
+test('adapters preserve incomplete GPS, dangling household references and unknown extension fields without silent repair', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { createLegacyLocalStorageAdapter } = await import('/src/storage/legacy-localstorage-adapter.js');
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const { compareSnapshots } = await import('/src/storage/indexeddb-store.js');
+    const values = new Map();
+    const storage = {
+      getItem: key => values.has(key) ? values.get(key) : null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: key => values.delete(key)
+    };
+    const source = {
+      records: [{
+        id: 'edge-record-01',
+        householdId: 'household-not-in-snapshot',
+        exif: { lat: 15.8 },
+        device: null,
+        selectedGps: { lat: null, lon: 108.2, review_state: 'needs_review' },
+        thumb: 'data:image/jpeg;base64,',
+        surveyData: { flood_depth_cm: null, custom_field_v2: { source: 'field-team' } },
+        future_extension: { revision: 3, flags: ['alpha', 'beta'] }
+      }],
+      households: [],
+      folders: ['Unclassified']
+    };
+    const legacy = createLegacyLocalStorageAdapter(storage);
+    legacy.writeSnapshot(source);
+    const legacySnapshot = legacy.readSnapshot();
+    const indexed = createIndexedDbSnapshotAdapter();
+    await indexed.writeSnapshot(legacySnapshot);
+    const indexedSnapshot = await indexed.readSnapshot();
+    const legacyAgain = createLegacyLocalStorageAdapter({
+      getItem: key => values.has(key) ? values.get(key) : null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: key => values.delete(key)
+    });
+    legacyAgain.writeSnapshot(indexedSnapshot);
+    const finalSnapshot = legacyAgain.readSnapshot();
+    return {
+      comparison: compareSnapshots(source, finalSnapshot),
+      record: finalSnapshot.records[0],
+      households: finalSnapshot.households
+    };
+  });
+
+  expect(result.comparison.ok).toBe(true);
+  expect(result.record.householdId).toBe('household-not-in-snapshot');
+  expect(result.record.exif).toEqual({ lat: 15.8 });
+  expect(result.record.device).toBeNull();
+  expect(result.record.selectedGps).toEqual({ lat: null, lon: 108.2, review_state: 'needs_review' });
+  expect(result.record.thumb).toBe('data:image/jpeg;base64,');
+  expect(result.record.surveyData.custom_field_v2.source).toBe('field-team');
+  expect(result.record.future_extension.flags).toEqual(['alpha', 'beta']);
+  expect(result.households).toEqual([]);
+});
