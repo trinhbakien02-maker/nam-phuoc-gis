@@ -112,3 +112,59 @@ test('IndexedDB snapshot is visible across two same-origin tabs', async ({ page,
   expect(read.folders).toEqual(['Kiểm tra nhiều tab']);
   await secondTab.close();
 });
+
+
+test('IndexedDB adapter snapshot exports and restores through the verified portable-backup path', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    const source = {
+      records: [{
+        id: 'd111-portable-record',
+        selectedGps: { lat: 15.92, lon: 108.25 },
+        thumb: 'data:image/png;base64,QUJD',
+        surveyData: { flood_depth_cm: 55, access_note: 'synthetic route' }
+      }],
+      households: [{
+        household_id: 'd111-portable-house',
+        risk_review: { review_status: 'reviewed' },
+        priority_assessment: { status: 'draft', scores: { C1: 15 } }
+      }],
+      folders: ['Backup kiểm thử D1.11']
+    };
+    const saved = await adapter.writeSnapshot(source);
+    if (saved.status !== 'saved_verified') throw new Error('Source snapshot did not verify.');
+    const exportedSnapshot = await adapter.readSnapshot();
+    const envelope = {
+      project: 'NAM PHUOC 2027',
+      schema: 'PHOTO-TO-GIS-1.5',
+      ...exportedSnapshot
+    };
+    envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
+    envelope.media_manifest = await store.createMediaIntegrityReport(envelope);
+
+    const db = await store.openDatabase();
+    const tx = db.transaction(['records', 'households', 'folders', 'meta'], 'readwrite');
+    for (const name of ['records', 'households', 'folders', 'meta']) tx.objectStore(name).clear();
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Clear transaction aborted.'));
+    });
+    db.close();
+
+    const restored = await store.restoreBackupToEmptyDatabase(envelope);
+    const after = await adapter.readSnapshot();
+    return { saved, restored, after };
+  });
+  expect(result.saved.status).toBe('saved_verified');
+  expect(result.restored.status).toBe('restored_verified');
+  expect(result.after.records[0].id).toBe('d111-portable-record');
+  expect(result.after.records[0].selectedGps).toEqual({ lat: 15.92, lon: 108.25 });
+  expect(result.after.records[0].surveyData.flood_depth_cm).toBe(55);
+  expect(result.after.households[0].risk_review.review_status).toBe('reviewed');
+  expect(result.after.households[0].priority_assessment.scores.C1).toBe(15);
+  expect(result.after.folders).toEqual(['Backup kiểm thử D1.11']);
+});
