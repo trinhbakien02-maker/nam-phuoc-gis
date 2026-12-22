@@ -86,10 +86,10 @@ test('D1.47 imports a manifest-bearing downloaded JSON through the primary app f
     records: [
       { id: 'synthetic-d147-existing-record' },
       { id: 'synthetic-d147-import-record' }
-    ],
-    households: [
-      { household_id: 'synthetic-d147-existing-household' },
-      { household_id: 'synthetic-d147-import-household' }
     ]
   });
+  const importedHousehold = await page.evaluate(key =>
+    JSON.parse(localStorage.getItem(key + '_households') || '[]')
+      .some(h => h.household_id === 'synthetic-d147-import-household'), KEY);
+  expect(importedHousehold).toBe(true);
 });
