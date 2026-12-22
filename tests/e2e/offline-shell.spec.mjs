@@ -44,7 +44,7 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
       names,
       entries,
       remoteMapOrDataCached: entries.some(item =>
-        /tile\\.openstreetmap\\.org|arcgisonline\\.com|basemaps\\.cartocdn\\.com|\\/\\/(?:[^/]*\\.)?(?:geoserver|mapserver)\\//i.test(item.url)
+        /tile\.openstreetmap\.org|arcgisonline\.com|basemaps\.cartocdn\.com|\/\/(?:[^/]*\.)?(?:geoserver|mapserver)\//i.test(item.url)
       )
     };
   });
@@ -53,7 +53,7 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
   expect(cacheAudit.remoteMapOrDataCached).toBe(false);
   expect(cacheAudit.entries.every(item =>
     item.cache.includes('runtime-v1')
-      ? /(?:\\.js(?:$|\\?)|\\.css(?:$|\\?))/i.test(item.url)
+      ? /(?:\.js(?:$|\?)|\.css(?:$|\?))/i.test(item.url)
       : true
   )).toBe(true);
 });
