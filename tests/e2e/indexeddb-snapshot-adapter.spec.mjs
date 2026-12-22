@@ -107,3 +107,56 @@ test('IndexedDB snapshot write rolls back atomically when the browser reports qu
   expect(result.after.households).toEqual([{ household_id: 'quota-baseline-house' }]);
   expect(result.after.folders).toEqual(['Baseline folder']);
 });
+
+
+test('D1.22 IndexedDB adapter preserves complete nested survey, GIS, risk and extension payloads', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const { compareSnapshots } = await import('/src/storage/indexeddb-store.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    const input = {
+      records: [{
+        id: 'd122-synthetic-record',
+        householdId: 'd122-synthetic-house',
+        exif: { lat: 15.8123, lon: 108.2211, altitude: 12.4, timestamp: '2026-11-18T08:30:00Z', source: 'EXIF' },
+        device: { lat: 15.8124, lon: 108.2212, accuracy: 4.5, provider: 'GNSS' },
+        selectedGps: { lat: 15.8125, lon: 108.2213, source: 'operator-selected', reviewed: true },
+        coordinateReviewHistory: [
+          { action: 'KEEP_EXIF', previous: { lat: 15.8123, lon: 108.2211 }, actor: 'synthetic-reviewer', at: '2026-11-18T09:00:00Z' },
+          { action: 'SELECT_DEVICE', previous: { lat: 15.8123, lon: 108.2211 }, selected: { lat: 15.8124, lon: 108.2212 }, reason: 'synthetic accuracy review' }
+        ],
+        surveyData: {
+          flood_depth_cm: 42,
+          flood_history: [{ year: 2025, depth_cm: 38, duration_hours: 5 }],
+          water_access: { source: 'well', seasonal: true, notes: null },
+          access: { road_type: 'concrete', passable_during_flood: false },
+          custom_fields: { local_code: 'SYN-001', future_schema: { revision: 3, tags: ['pilot', 'review'] } }
+        },
+        thumb: 'data:image/jpeg;base64,RFExMjI=',
+        unknown_extension: { preserve: true, values: [null, 0, false, 'extension'] }
+      }],
+      households: [{
+        household_id: 'd122-synthetic-house',
+        risk_review: { status: 'reviewed', hazard: 'flood', factors: ['depth', 'access'], reviewer_note: 'synthetic note' },
+        priority_assessment: { status: 'draft', scores: { C1: 10, C2: 7 }, total: 17, rationale: ['synthetic factor'] },
+        apms_extension: { survey_round: 'pilot-02', approvals: [{ role: 'technical_reviewer', status: 'pending' }] },
+        nullable_field: null
+      }],
+      folders: ['D1.22 synthetic preservation']
+    };
+    const write = await adapter.writeSnapshot(input);
+    const actual = await adapter.readSnapshot();
+    const comparison = compareSnapshots(input, actual);
+    return { write, comparison, actual };
+  });
+  expect(result.write.status).toBe('saved_verified');
+  expect(result.comparison.ok).toBe(true);
+  expect(result.actual.records[0].coordinateReviewHistory).toHaveLength(2);
+  expect(result.actual.records[0].surveyData.flood_history[0].depth_cm).toBe(38);
+  expect(result.actual.records[0].surveyData.custom_fields.future_schema.revision).toBe(3);
+  expect(result.actual.records[0].unknown_extension.values).toEqual([null, 0, false, 'extension']);
+  expect(result.actual.households[0].risk_review.factors).toEqual(['depth', 'access']);
+  expect(result.actual.households[0].priority_assessment.scores.C2).toBe(7);
+  expect(result.actual.households[0].apms_extension.approvals[0].status).toBe('pending');
+});
