@@ -776,3 +776,48 @@ test('copy-only migration leaves the legacy localStorage source byte-for-byte un
   expect(result.snapshot.households[0].household_id).toBe('preserve-source-house');
   expect(result.snapshot.folders).toEqual([' Khảo sát chung ']);
 });
+
+
+test('migration remains safe across a browser reload and repeated operator retry', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([
+      { id: 'reload-safe-record', selectedGps: { lat: 15.8, lon: 108.2 }, thumb: 'data:image/jpeg;base64,UkVMT0FE' }
+    ]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([
+      { household_id: 'reload-safe-house', risk_review: { status: 'pending' } }
+    ]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Khảo sát chung']));
+  });
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const first = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = {
+      records: JSON.parse(localStorage.getItem('np27_gis_v12')),
+      households: JSON.parse(localStorage.getItem('np27_gis_v12_households')),
+      folders: JSON.parse(localStorage.getItem('np27_gis_v12_folders'))
+    };
+    const outcome = await store.migrateLegacySnapshot(source);
+    return { outcome, source };
+  });
+  expect(first.outcome.status).toBe('copied');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const afterReload = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = {
+      records: JSON.parse(localStorage.getItem('np27_gis_v12')),
+      households: JSON.parse(localStorage.getItem('np27_gis_v12_households')),
+      folders: JSON.parse(localStorage.getItem('np27_gis_v12_folders'))
+    };
+    const retry = await store.migrateLegacySnapshot(source);
+    const snapshot = await store.getSnapshot();
+    const verification = await store.verifySnapshot(source);
+    return { retry, snapshot, verification, source };
+  });
+  expect(afterReload.retry.status).toBe('already_migrated');
+  expect(afterReload.verification.ok).toBe(true);
+  expect(afterReload.snapshot.records).toHaveLength(1);
+  expect(afterReload.snapshot.households).toHaveLength(1);
+  expect(afterReload.snapshot.folders).toEqual(['Khảo sát chung']);
+  expect(afterReload.source).toEqual(first.source);
+});
