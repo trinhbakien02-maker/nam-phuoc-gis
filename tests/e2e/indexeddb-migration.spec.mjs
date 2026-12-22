@@ -756,7 +756,7 @@ test('copy-only migration leaves the legacy localStorage source byte-for-byte un
     localStorage.setItem('np27_gis_v12_households', JSON.stringify([{ household_id: 'preserve-source-house' }]));
     localStorage.setItem('np27_gis_v12_folders', JSON.stringify([' Khảo sát chung ']));
   });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const keys = ['np27_gis_v12', 'np27_gis_v12_households', 'np27_gis_v12_folders'];
     const before = Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)]));
