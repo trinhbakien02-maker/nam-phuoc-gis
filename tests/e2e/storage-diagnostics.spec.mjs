@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('storage diagnostics are read-only and report browser capabilities, quota and local data', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     localStorage.setItem('np27_gis_v12', JSON.stringify([{ id: 'diag-record' }]));
     localStorage.setItem('np27_gis_v12_households', JSON.stringify([{ household_id: 'diag-house' }]));
@@ -25,7 +25,7 @@ test('storage diagnostics are read-only and report browser capabilities, quota a
 });
 
 test('backup diagnostics accept only a matching export-time SHA-256 manifest', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const module = await import('/src/storage/storage-diagnostics.js');
     const store = await import('/src/storage/indexeddb-store.js');
@@ -50,7 +50,7 @@ test('backup diagnostics accept only a matching export-time SHA-256 manifest', a
 });
 
 test('backup diagnostics reject unsupported project and missing manifest without writing data', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const module = await import('/src/storage/storage-diagnostics.js');
     const store = await import('/src/storage/indexeddb-store.js');
@@ -69,7 +69,7 @@ test('backup diagnostics reject unsupported project and missing manifest without
 
 
 test('legacy localStorage inventory is read-only and reports counts without exposing record contents', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const source = {
       records: JSON.stringify([
@@ -112,7 +112,7 @@ test('legacy localStorage inventory is read-only and reports counts without expo
 });
 
 test('legacy localStorage inventory flags malformed JSON without modifying the source', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     localStorage.setItem('np27_gis_v12', '{malformed');
     localStorage.setItem('np27_gis_v12_households', '[]');
