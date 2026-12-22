@@ -137,6 +137,20 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <pre id="restore-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none" aria-label="Báo cáo phục hồi"></pre>
 <div class="warning danger">Không xóa cơ sở dữ liệu hiện có. Nếu IndexedDB có dữ liệu hoặc marker chuyển đổi/phục hồi, thao tác sẽ bị từ chối. File backup có thể chứa thông tin hộ dân và ảnh riêng tư; không gửi qua kênh công khai.</div>
 </section>
+<section class="panel" id="combined-restore-panel">
+<h2>09 / Combined Backup Restore · Phục hồi hồ sơ + ảnh</h2>
+<p class="note">Chọn đồng thời backup hồ sơ (JSON có snapshot_manifest và media_manifest) và backup kho ảnh Blob. Preflight chỉ đọc hai file, kiểm tra SHA-256 và liên kết record_id; chưa ghi dữ liệu.</p>
+<div class="details">
+<div><label for="combined-project-file">Backup hồ sơ dự án</label><input id="combined-project-file" type="file" accept="application/json,.json"></div>
+<div><label for="combined-media-file">Backup kho ảnh Blob</label><input id="combined-media-file" type="file" accept="application/json,.json"></div>
+</div>
+<div class="actions"><button id="combined-preflight" class="secondary" disabled>Kiểm tra cả hai backup</button></div>
+<p id="combined-status" class="note" role="status" aria-live="polite">Chưa chọn đủ hai file backup.</p>
+<pre id="combined-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+<label style="display:block;margin-top:14px"><input id="combined-confirm" type="checkbox" disabled> Tôi đã kiểm tra báo cáo, xác nhận đúng hai file của NAM PHƯỚC 2027 và đồng ý phục hồi vào IndexedDB hoàn toàn trống.</label>
+<div class="actions"><button id="combined-restore" disabled>Phục hồi kết hợp hồ sơ + ảnh</button></div>
+<div class="warning danger">Không ghi đè dữ liệu đích. Nếu IndexedDB có dữ liệu hoặc marker phục hồi/chuyển đổi, thao tác bị từ chối. Nếu xác minh sau ghi thất bại, dữ liệu được giữ nguyên để kiểm tra thủ công; không tự xóa hoặc rollback.</div>
+</section>
 <section class="panel">
 <h2>05 / Trạng thái đích IndexedDB</h2>
 <p class="note">Chưa kiểm tra cơ sở dữ liệu đích. Việc mở kiểm tra chỉ được thực hiện khi bấm nút bên dưới.</p>
@@ -153,6 +167,7 @@ import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocatio
 import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
 import { getMediaStorageSummary, listMediaAssets, verifyMediaAssets, createMediaBackupEnvelope, inspectMediaBackupEnvelope, restoreMediaBackupToEmptyStore, createMediaLinkageReport } from './src/storage/media-assets.js';
 import { listUnresolvedConflicts, resolveRemoteConflict } from './src/storage/conflict-resolution.js';
+import { inspectCombinedRestoreBundle, restoreCombinedBackupToEmptyDatabase } from './src/storage/combined-backup-restore.js';
 const $ = id => document.getElementById(id);
 let latestPreview = null;
 let verifiedBackup = null;
@@ -376,6 +391,69 @@ $('restore-start').addEventListener('click', async () => {
   } catch (error) {
     $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
     $('restore-confirm').checked = false;
+  }
+});
+let combinedBundle = null;
+function invalidateCombined(message = 'Chọn lại cả hai file và chạy preflight.') {
+  combinedBundle = null;
+  $('combined-preflight').disabled = !($('combined-project-file').files?.length && $('combined-media-file').files?.length);
+  $('combined-confirm').checked = false;
+  $('combined-confirm').disabled = true;
+  $('combined-restore').disabled = true;
+  $('combined-status').textContent = message;
+  $('combined-report').style.display = 'none';
+}
+for (const id of ['combined-project-file', 'combined-media-file']) {
+  $(id).addEventListener('change', () => invalidateCombined('File đã thay đổi. Hãy chạy lại preflight cho cả hai file.'));
+}
+$('combined-preflight').addEventListener('click', async () => {
+  combinedBundle = null;
+  $('combined-confirm').checked = false;
+  $('combined-confirm').disabled = true;
+  $('combined-restore').disabled = true;
+  const projectFile = $('combined-project-file').files?.[0];
+  const mediaFile = $('combined-media-file').files?.[0];
+  if (!projectFile || !mediaFile) {
+    invalidateCombined('Cần chọn đủ backup hồ sơ và backup kho ảnh.');
+    return;
+  }
+  $('combined-status').textContent = 'Đang đọc và xác minh hai file. Chưa ghi dữ liệu vào IndexedDB…';
+  try {
+    const projectBackup = JSON.parse(await projectFile.text());
+    const mediaBackup = JSON.parse(await mediaFile.text());
+    const bundle = { project: 'NAM PHƯỚC 2027', project_backup: projectBackup, media_backup: mediaBackup };
+    const report = await inspectCombinedRestoreBundle(bundle);
+    $('combined-report').style.display = 'block';
+    $('combined-report').textContent = JSON.stringify(report, null, 2);
+    if (!report.valid) {
+      $('combined-status').textContent = 'PREFLIGHT KHÔNG ĐẠT. Không thể xác nhận hoặc phục hồi.';
+      return;
+    }
+    combinedBundle = bundle;
+    $('combined-status').textContent = 'PREFLIGHT ĐẠT: manifest SHA-256 và liên kết hồ sơ–ảnh hợp lệ. Chưa ghi dữ liệu.';
+    $('combined-confirm').disabled = false;
+  } catch (error) {
+    $('combined-status').textContent = 'Không thể kiểm tra backup: ' + error.message;
+  }
+});
+$('combined-confirm').addEventListener('change', event => {
+  $('combined-restore').disabled = !(event.target.checked && combinedBundle);
+});
+$('combined-restore').addEventListener('click', async () => {
+  if (!combinedBundle || !$('combined-confirm').checked) return;
+  $('combined-restore').disabled = true;
+  $('combined-status').textContent = 'Đang phục hồi kết hợp. Không đóng tab…';
+  try {
+    const result = await restoreCombinedBackupToEmptyDatabase(combinedBundle);
+    $('combined-report').style.display = 'block';
+    $('combined-report').textContent = JSON.stringify(result, null, 2);
+    $('combined-status').textContent = result.status === 'restored_verified'
+      ? 'PHỤC HỒI THÀNH CÔNG: hồ sơ, ảnh và SHA-256 đã được xác minh.'
+      : 'PHỤC HỒI KHÔNG HOÀN TẤT: ' + result.status + '. Dữ liệu đích không bị ghi đè; xem báo cáo.';
+    if (result.status !== 'restored_verified') $('combined-confirm').checked = false;
+  } catch (error) {
+    $('combined-status').textContent = 'LỖI PHỤC HỒI: ' + error.message + '. Giữ nguyên hai file backup để kiểm tra.';
+    $('combined-confirm').checked = false;
   }
 });
 $('conflict-refresh').addEventListener('click', async () => {
