@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 test('app shell and pinned UI dependencies remain available after offline reload', async ({ page, context }) => {
-  await page.goto('/');
+  // App-shell assertions wait for DOM and service-worker readiness, not remote CDN load completion.
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: /NAM PHƯỚC 2027 · GIS FIELD LAB/i })).toBeVisible();
   await page.waitForFunction(() => 'serviceWorker' in navigator);
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active);
@@ -24,7 +25,7 @@ test('app shell and pinned UI dependencies remain available after offline reload
 });
 
 test('D1.35 keeps remote basemap and GIS data outside the offline app-shell caches', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => 'serviceWorker' in navigator);
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active);
   await page.reload();
@@ -43,7 +44,7 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
       names,
       entries,
       remoteMapOrDataCached: entries.some(item =>
-        /tile\.openstreetmap\.org|arcgisonline\.com|basemaps\.cartocdn\.com|\/\/(?:[^/]*\.)?(?:geoserver|mapserver)\//i.test(item.url)
+        /tile\\.openstreetmap\\.org|arcgisonline\\.com|basemaps\\.cartocdn\\.com|\\/\\/(?:[^/]*\\.)?(?:geoserver|mapserver)\\//i.test(item.url)
       )
     };
   });
@@ -52,7 +53,7 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
   expect(cacheAudit.remoteMapOrDataCached).toBe(false);
   expect(cacheAudit.entries.every(item =>
     item.cache.includes('runtime-v1')
-      ? /(?:\.js(?:$|\?)|\.css(?:$|\?))/i.test(item.url)
+      ? /(?:\\.js(?:$|\\?)|\\.css(?:$|\\?))/i.test(item.url)
       : true
   )).toBe(true);
 });
