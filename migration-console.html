@@ -421,7 +421,7 @@ $('combined-preflight').addEventListener('click', async () => {
   try {
     const projectBackup = JSON.parse(await projectFile.text());
     const mediaBackup = JSON.parse(await mediaFile.text());
-    const bundle = { project: 'NAM PHƯỚC 2027', project_backup: projectBackup, media_backup: mediaBackup };
+    const bundle = { project: 'NAM PHUOC 2027', project_backup: projectBackup, media_backup: mediaBackup };
     const report = await inspectCombinedRestoreBundle(bundle);
     $('combined-report').style.display = 'block';
     $('combined-report').textContent = JSON.stringify(report, null, 2);
