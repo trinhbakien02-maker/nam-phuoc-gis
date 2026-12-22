@@ -198,6 +198,10 @@ test('interrupted readwrite transaction rolls back every queued write', async ({
     db.close();
     const verifyDb = await openDatabase();
     const verify = verifyDb.transaction(['records', 'outbox', 'meta'], 'readonly');
+    const completed = new Promise((resolve, reject) => {
+      verify.oncomplete = resolve; verify.onerror = () => reject(verify.error);
+      verify.onabort = () => reject(verify.error);
+    });
     const counts = await Promise.all(['records', 'outbox', 'meta'].map(name =>
       new Promise((resolve, reject) => {
         const request = verify.objectStore(name).count();
@@ -205,10 +209,7 @@ test('interrupted readwrite transaction rolls back every queued write', async ({
         request.onerror = () => reject(request.error);
       })
     ));
-    await new Promise((resolve, reject) => {
-      verify.oncomplete = resolve; verify.onerror = () => reject(verify.error);
-      verify.onabort = () => reject(verify.error);
-    });
+    await completed;
     verifyDb.close();
     return { aborted, counts };
   });
