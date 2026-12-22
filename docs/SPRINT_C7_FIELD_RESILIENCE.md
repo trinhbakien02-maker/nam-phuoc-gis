@@ -78,3 +78,19 @@ The CI pipeline must pass both `node-tests` and `postgres-schema` for the featur
 - `navigator.storage.estimate()` is advisory and may include other origin data; it is not a reservation and cannot guarantee a later write.
 - The current guard is applied to the Blob media ingestion entry point. Other write paths must still handle storage failures independently until they are routed through a shared repository boundary.
 - No automatic storage eviction, persistence permission prompt, image downscaling, or cleanup is performed. Operators must back up and deliberately free space before retrying.
+
+
+### C.12 — Combined project and media restore
+
+- Added a combined backup inspection workflow that validates the project snapshot SHA-256 manifest, legacy thumbnail manifest, independent Blob-media backup manifest, and every media asset's explicit `record_id` link before any write.
+- Added `restoreCombinedBackupToEmptyDatabase()`: survey records, household profiles, folders, restore marker and Blob media are written in one IndexedDB readwrite transaction. The target must have no records, households, folders, media assets, or prior migration/restore marker.
+- After commit, the routine re-reads the project snapshot and each restored Blob, verifies SHA-256/size/MIME and record linkage, then records the final verification status.
+- A bundle with missing records, dangling media links, tampered media bytes or invalid manifests is rejected before the target is opened for writing. A non-empty target is refused without overwrite.
+- E2E tests cover successful combined restore, dangling media rejection and non-empty media target protection. Synthetic data only.
+
+#### Restore boundaries
+
+- The combined restore is an opt-in storage API; the Migration Console UI has not yet been changed to offer this combined workflow.
+- Existing independent project-only and media-only restore APIs remain available for their previous narrow use cases. For a complete project recovery involving both record and Blob stores, use the combined API and both matching backup files.
+- Backup files contain household information and potentially photographs. Store and transfer them only through an approved protected channel. No backup is uploaded to GitHub by these tests.
+- The final verification marker is written after the atomic data transaction. If post-commit verification itself fails, data remains in place and the marker records verification failure; no automatic deletion or rollback is attempted.
