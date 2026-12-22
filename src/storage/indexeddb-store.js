@@ -129,11 +129,15 @@ export async function getSnapshot() {
   }
 }
 
-export async function migrateLegacySnapshot(input) {
+export async function migrateLegacySnapshot(input, options = {}) {
   const snapshot = normalizeSnapshot(input);
+  const validateSource = typeof options.validateSource === 'function' ? options.validateSource : null;
   const sourceFingerprint = fingerprint(snapshot);
   const db = await openDatabase();
   try {
+    if (validateSource && validateSource() !== true) {
+      return { status: 'source_changed', reason: 'Nguồn localStorage đã thay đổi trước khi bắt đầu transaction.' };
+    }
     const check = db.transaction(STORE_NAMES, 'readonly');
     const checkDone = transactionDone(check);
     const [recordCount, householdCount, folderCount, marker] = await Promise.all([
@@ -153,6 +157,9 @@ export async function migrateLegacySnapshot(input) {
       return { status: 'conflict', reason: 'IndexedDB đích đã có dữ liệu; không ghi đè.' };
     }
 
+    if (validateSource && validateSource() !== true) {
+      return { status: 'source_changed', reason: 'Nguồn localStorage đã thay đổi ngay trước khi ghi IndexedDB.' };
+    }
     const tx = db.transaction(STORE_NAMES, 'readwrite');
     const writeDone = transactionDone(tx);
     const recordsStore = tx.objectStore('records');
@@ -420,7 +427,7 @@ export async function writeMigrationVerification(status) {
   } finally { db.close(); }
 }
 
-export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope) {
+export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope, options = {}) {
   const source = normalizeSnapshot(sourceInput);
   if (!backupEnvelope || backupEnvelope.project !== 'NAM PHUOC 2027' ||
       !['PHOTO-TO-GIS-1.5', 'PHOTO-TO-GIS-1.4'].includes(backupEnvelope.schema)) {
@@ -431,8 +438,11 @@ export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope) {
   if (!backupCheck.ok) {
     return { status: 'backup_mismatch', backup_verification: backupCheck, source_untouched: true };
   }
-  const migration = await migrateLegacySnapshot(source);
-  if (migration.status === 'conflict') {
+  const migration = await migrateLegacySnapshot(source, options);
+  if (migration.status === 'source_changed') {
+    return { status: 'source_changed', migration, source_untouched: true };
+  }
+  if (migration.status === 'conflict' || migration.status === 'already_migrated') {
     return { status: 'conflict', migration, source_untouched: true };
   }
   const verification = await verifySnapshot(source);
