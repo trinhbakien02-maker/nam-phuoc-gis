@@ -94,3 +94,12 @@ The CI pipeline must pass both `node-tests` and `postgres-schema` for the featur
 - Existing independent project-only and media-only restore APIs remain available for their previous narrow use cases. For a complete project recovery involving both record and Blob stores, use the combined API and both matching backup files.
 - Backup files contain household information and potentially photographs. Store and transfer them only through an approved protected channel. No backup is uploaded to GitHub by these tests.
 - The final verification marker is written after the atomic data transaction. If post-commit verification itself fails, data remains in place and the marker records verification failure; no automatic deletion or rollback is attempted.
+
+
+### C.13 – Combined Restore Console Workflow
+- Migration Console có panel riêng để chọn đồng thời backup hồ sơ và backup Blob media.
+- Preflight chạy read-only qua `inspectCombinedRestoreBundle`; chỉ mở xác nhận người vận hành khi cả hai manifest SHA-256 và liên kết record/media hợp lệ.
+- Nút phục hồi chỉ hoạt động sau xác nhận thủ công; gọi `restoreCombinedBackupToEmptyDatabase`, hiển thị báo cáo và trạng thái cuối.
+- Thay đổi file sau preflight sẽ vô hiệu hóa xác nhận và yêu cầu chạy lại preflight.
+- File được đọc trực tiếp trong trình duyệt; không upload lên máy chủ/GitHub, không ghi khi chọn file hoặc chạy preflight, không ghi đè IndexedDB có dữ liệu.
+- Sửa test C.12 để backup đầu vào không chứa ảnh mồ côi; ảnh target có sẵn chỉ được tạo sau khi backup hợp lệ đã đóng gói.
