@@ -748,3 +748,31 @@ test('combined restore refuses target when any media asset already exists', asyn
   expect(result.snapshot.records).toHaveLength(0);
   expect(result.media.count).toBe(1);
 });
+
+
+test('copy-only migration leaves the legacy localStorage source byte-for-byte unchanged', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([{ id: 'preserve-source-record', thumb: 'data:image/jpeg;base64,c291cmNl' }]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([{ household_id: 'preserve-source-house' }]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify([' Khảo sát chung ']));
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const keys = ['np27_gis_v12', 'np27_gis_v12_households', 'np27_gis_v12_folders'];
+    const before = Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)]));
+    const source = {
+      records: JSON.parse(before.np27_gis_v12),
+      households: JSON.parse(before.np27_gis_v12_households),
+      folders: JSON.parse(before.np27_gis_v12_folders)
+    };
+    const store = await import('/src/storage/indexeddb-store.js');
+    const migration = await store.migrateLegacySnapshot(source);
+    const after = Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)]));
+    return { migration, before, after, snapshot: await store.getSnapshot() };
+  });
+  expect(result.migration.status).toBe('copied');
+  expect(result.after).toEqual(result.before);
+  expect(result.snapshot.records[0].id).toBe('preserve-source-record');
+  expect(result.snapshot.households[0].household_id).toBe('preserve-source-house');
+  expect(result.snapshot.folders).toEqual([' Khảo sát chung ']);
+});
