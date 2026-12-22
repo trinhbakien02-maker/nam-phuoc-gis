@@ -460,7 +460,13 @@ export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope, opti
     return { status: 'source_changed', migration, source_untouched: true };
   }
   if (migration.status === 'conflict') {
-    return { status: 'conflict', migration, source_untouched: true };
+    // A prior successful copy may already occupy the destination. Trust the
+    // actual full snapshot comparison, not the marker alone, before deciding
+    // whether this is a safe idempotent re-verification.
+    const existing = await getSnapshot();
+    if (!compareSnapshots(source, existing).ok) {
+      return { status: 'conflict', migration, source_untouched: true };
+    }
   }
   const verification = await verifySnapshot(source);
   const sourceMedia = await createMediaIntegrityReport(source);
