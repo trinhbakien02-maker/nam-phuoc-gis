@@ -49,3 +49,18 @@ The CI pipeline must pass both `node-tests` and `postgres-schema` for the featur
 - Unsupported legacy portable envelopes without the new full-snapshot manifest are not accepted by this restore path; they must be re-exported using the updated console or handled through a separately reviewed legacy recovery procedure.
 - Browser tests cover a valid synthetic backup and a backup whose household data was changed after export. The tampered file is rejected before the operator can confirm restore.
 - The actual restore routine still repeats integrity verification and refuses to overwrite a non-empty IndexedDB target.
+
+
+### C.10 — Browser interruption and storage resilience
+
+- **Interrupted transaction rollback:** the browser test queues synthetic record, outbox and revision writes, aborts the transaction, and confirms that none of the three writes remain after reopening the database. A full page reload then confirms that no partial record became visible.
+- **Large media round-trip:** stores a generated 3 MiB image Blob, reads it back, and checks byte size and SHA-256 integrity. This validates a representative larger payload, not the maximum supported camera image size or all mobile-device memory limits.
+- **Quota warning thresholds:** injects deterministic Storage Estimate API readings to verify the existing 75% high-warning and 90% critical-warning classifications. Critical quota estimate makes fieldwork readiness false. This is a classification test only; it does not force the browser to exhaust physical storage.
+- All scenarios use synthetic bytes and isolated browser storage. No real household data or photographs are involved.
+
+#### Operational limits
+
+- IndexedDB transaction abort is a deterministic proxy for an interrupted write; it is not equivalent to a phone losing power or the browser process being killed at every possible instruction boundary.
+- The browser controls actual quota and eviction policy. An estimate is advisory and may change; writes must still handle QuotaExceededError at the operation boundary. A real-device quota exhaustion test remains required before field deployment.
+- Large media ingestion currently computes SHA-256 over the full Blob in memory. Very large photos or video files may require chunked processing and explicit size limits in a future capture workflow.
+- No automatic deletion, compression, downscaling, or fallback to lower-quality media is introduced by this sprint. Original survey evidence must not be silently altered.
