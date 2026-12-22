@@ -60,8 +60,6 @@ test('D1.3 two isolated devices with the same base revision produce an explicit 
   }
 });
 
-/*
-*/
 
 test('D1.3 interrupted batch preserves acknowledged, failed and not-yet-attempted changes', async ({ page }) => {
   await page.goto('/');
