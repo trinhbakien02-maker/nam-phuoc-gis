@@ -128,3 +128,97 @@ export async function inspectPortableBackup(envelope) {
   report.valid = report.errors.length === 0;
   return report;
 }
+
+
+/**
+ * Read-only inventory of the legacy primary-app localStorage snapshot.
+ * Reports shape/counts/size only; never returns record values or mutates keys.
+ */
+export function inspectLegacyLocalStorageInventory(options = {}) {
+  const keys = {
+    records: options.recordsKey || 'np27_gis_v12',
+    households: options.householdsKey || 'np27_gis_v12_households',
+    folders: options.foldersKey || 'np27_gis_v12_folders'
+  };
+  const report = {
+    read_only: true,
+    source: 'localStorage',
+    project: 'NAM PHUOC 2027',
+    generated_at: new Date().toISOString(),
+    available: typeof localStorage !== 'undefined',
+    entries: {},
+    totals: {
+      records: 0, households: 0, folders: 0,
+      records_with_thumbnail: 0, thumbnail_data_url_characters: 0,
+      estimated_bytes: 0
+    },
+    errors: [],
+    warnings: []
+  };
+  if (!report.available) {
+    report.errors.push('Trình duyệt không hỗ trợ localStorage.');
+    return report;
+  }
+
+  for (const [kind, key] of Object.entries(keys)) {
+    try {
+      const raw = localStorage.getItem(key);
+      const entry = {
+        key, present: raw !== null,
+        characters: raw === null ? 0 : raw.length,
+        estimated_bytes: raw === null ? 0 : new Blob([raw]).size,
+        valid_json: null, item_count: 0, error: null
+      };
+      report.totals.estimated_bytes += entry.estimated_bytes;
+      if (raw !== null) {
+        try {
+          const parsed = JSON.parse(raw);
+          entry.valid_json = true;
+          if (kind === 'records') {
+            if (!Array.isArray(parsed)) throw new TypeError('records phải là một mảng.');
+            entry.item_count = parsed.length;
+            for (const record of parsed) {
+              if (!record || typeof record !== 'object' || Array.isArray(record) ||
+                  typeof record.id !== 'string' || !record.id) {
+                entry.error = 'Có bản ghi thiếu ID hợp lệ.';
+                break;
+              }
+              if (typeof record.thumb === 'string' && record.thumb.startsWith('data:')) {
+                report.totals.records_with_thumbnail += 1;
+                report.totals.thumbnail_data_url_characters += record.thumb.length;
+              }
+            }
+          } else if (kind === 'households') {
+            if (!Array.isArray(parsed)) throw new TypeError('households phải là một mảng.');
+            entry.item_count = parsed.length;
+          } else {
+            if (!Array.isArray(parsed)) throw new TypeError('folders phải là một mảng.');
+            entry.item_count = parsed.length;
+          }
+        } catch (error) {
+          entry.valid_json = false;
+          entry.error = error?.message || 'JSON không hợp lệ.';
+          report.errors.push(key + ': ' + entry.error);
+        }
+      }
+      report.totals[kind] = entry.item_count;
+      report.entries[kind] = entry;
+    } catch (error) {
+      report.entries[kind] = {
+        key, present: null, characters: null, estimated_bytes: null,
+        valid_json: null, item_count: null,
+        error: error?.message || 'Không thể đọc khóa localStorage.'
+      };
+      report.errors.push(key + ': không thể đọc khóa localStorage.');
+    }
+  }
+
+  if (report.totals.records_with_thumbnail > 0) {
+    report.warnings.push('Ảnh thu nhỏ đang được lưu dưới dạng data URL bên trong bản ghi localStorage.');
+  }
+  if (report.totals.estimated_bytes > 4 * 1024 * 1024) {
+    report.warnings.push('Dữ liệu localStorage vượt 4 MiB; cần đánh giá dung lượng trước khi di chuyển.');
+  }
+  report.valid = report.errors.length === 0;
+  return report;
+}
