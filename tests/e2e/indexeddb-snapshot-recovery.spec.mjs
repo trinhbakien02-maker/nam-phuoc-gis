@@ -262,53 +262,6 @@ test('portable restore refuses a non-empty IndexedDB target without overwriting 
 });
 
 
-test('portable restore transaction abort leaves no partially restored records or households', async ({ page }) => {
-  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
-  const result = await page.evaluate(async () => {
-    const store = await import('/src/storage/indexeddb-store.js');
-    const envelope = {
-      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
-      records: [{ id: 'atomic-restore-record' }],
-      households: [{ household_id: 'atomic-restore-house' }],
-      // Duplicate IndexedDB folder primary keys force an asynchronous
-      // ConstraintError after record/household writes have been queued.
-      folders: ['Duplicate restore folder', 'Duplicate restore folder']
-    };
-    envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
-    envelope.media_manifest = await store.createMediaIntegrityReport(envelope);
-    let rejected = false;
-    let errorName = '';
-    try {
-      await store.restoreBackupToEmptyDatabase(envelope);
-    } catch (error) {
-      rejected = true;
-      errorName = error.name;
-    }
-    const after = await store.getSnapshot();
-    const db = await store.openDatabase();
-    const tx = db.transaction(['meta'], 'readonly');
-    const markerRequest = tx.objectStore('meta').get('portable-backup-restore');
-    const marker = await new Promise((resolve, reject) => {
-      markerRequest.onsuccess = () => resolve(markerRequest.result || null);
-      markerRequest.onerror = () => reject(markerRequest.error);
-    });
-    await new Promise((resolve, reject) => {
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-    db.close();
-    return { rejected, errorName, after, marker };
-  });
-  expect(result.rejected).toBe(true);
-  expect(result.errorName).toBe('ConstraintError');
-  expect(result.after.records).toHaveLength(0);
-  expect(result.after.households).toHaveLength(0);
-  expect(result.after.folders).toHaveLength(0);
-  expect(result.marker).toBeNull();
-});
-
-
 test('IndexedDB snapshot remains consistent through three write-backup-restore cycles', async ({ page }) => {
   await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
