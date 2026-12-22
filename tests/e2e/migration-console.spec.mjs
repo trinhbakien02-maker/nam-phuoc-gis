@@ -350,3 +350,52 @@ test('combined restore console blocks a bundle with dangling media record links'
   });
   expect(target.records).toHaveLength(0);
 });
+
+
+test('migration revalidates the live source at the write boundary and stops if it changes after preflight', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([{ id: 'boundary-record' }]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Boundary folder']));
+  });
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { readLegacySnapshot } = await import('/src/storage/migration-preview.js');
+    const { migrateAndVerifySnapshot, getSnapshot, compareSnapshots } = await import('/src/storage/indexeddb-store.js');
+    const initial = readLegacySnapshot().snapshot;
+    const backup = {
+      project: 'NAM PHUOC 2027',
+      schema: 'PHOTO-TO-GIS-1.5',
+      records: initial.records,
+      households: initial.households,
+      folders: initial.folders
+    };
+    let checks = 0;
+    const outcome = await migrateAndVerifySnapshot(initial, backup, {
+      validateSource: () => {
+        checks += 1;
+        if (checks === 2) {
+          localStorage.setItem('np27_gis_v12', JSON.stringify([
+            { id: 'boundary-record', changed_after_preflight: true }
+          ]));
+        }
+        try {
+          return compareSnapshots(initial, readLegacySnapshot().snapshot).ok;
+        } catch {
+          return false;
+        }
+      }
+    });
+    return {
+      outcome,
+      checks,
+      target: await getSnapshot(),
+      currentSource: readLegacySnapshot().snapshot
+    };
+  });
+
+  expect(result.checks).toBe(2);
+  expect(result.outcome.status).toBe('source_changed');
+  expect(result.target.records).toHaveLength(0);
+  expect(result.currentSource.records[0].changed_after_preflight).toBe(true);
+});
