@@ -158,11 +158,22 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <div id="target-status" class="note" role="status" aria-live="polite">Chưa mở IndexedDB.</div>
 </section>
 <footer>Migration Console · Sprint B.4 · Bản thử nghiệm trên nhánh phát triển. Không dùng làm công cụ chuyển đổi production cho đến khi quy trình phục hồi và kiểm thử thiết bị hoàn tất.</footer>
+<section class="panel">
+<h2>09 / Operator Recovery Report · Báo cáo vận hành</h2>
+<p class="note">Báo cáo tổng hợp chỉ đọc, không chứa mã hộ dân, ID bản ghi, tên, ghi chú, tọa độ hoặc nội dung ảnh. Xuất JSON để lưu trữ kỹ thuật hoặc TXT để đọc nhanh. Báo cáo không xác nhận backup và không tự phục hồi dữ liệu.</p>
+<div class="actions">
+<button id="operator-report-generate">Tạo báo cáo</button>
+<button id="operator-report-json" class="secondary" disabled>Xuất JSON an toàn</button>
+<button id="operator-report-text" class="secondary" disabled>Xuất tóm tắt TXT</button>
+</div>
+<p id="operator-report-status" class="note" role="status" aria-live="polite">Chưa tạo báo cáo.</p>
+<pre id="operator-report-preview" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+</section>
 </main>
 <script type="module">
 import { createMigrationPreview, createBackupEnvelope, readLegacySnapshot } from './src/storage/migration-preview.js';
 import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, createSnapshotIntegrityManifest, compareSnapshotIntegrityManifests, compareMediaManifests, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
-import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
+import { inspectStorageReadiness, inspectPortableBackup, createOperatorRecoveryReport, serializeOperatorRecoveryReport, formatOperatorRecoverySummary } from './src/storage/storage-diagnostics.js';
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
 import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
 import { getMediaStorageSummary, listMediaAssets, verifyMediaAssets, createMediaBackupEnvelope, inspectMediaBackupEnvelope, restoreMediaBackupToEmptyStore, createMediaLinkageReport } from './src/storage/media-assets.js';
@@ -696,6 +707,58 @@ $('run-diagnostics').addEventListener('click', async () => {
     $('diagnostics-report').textContent = JSON.stringify(report, null, 2);
   } catch (error) {
     $('diagnostics-status').textContent = 'Lỗi kiểm tra: ' + error.message;
+  }
+});
+let latestOperatorReport = null;
+function downloadOperatorArtifact(filename, mime, body) {
+  const blob = new Blob([body], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$('operator-report-generate').addEventListener('click', async () => {
+  $('operator-report-status').textContent = 'Đang tổng hợp chẩn đoán chỉ đọc…';
+  $('operator-report-json').disabled = true;
+  $('operator-report-text').disabled = true;
+  latestOperatorReport = null;
+  try {
+    latestOperatorReport = await createOperatorRecoveryReport();
+    $('operator-report-preview').style.display = 'block';
+    $('operator-report-preview').textContent = formatOperatorRecoverySummary(latestOperatorReport);
+    $('operator-report-json').disabled = false;
+    $('operator-report-text').disabled = false;
+    const label = latestOperatorReport.status === 'blocked' ? 'BỊ CHẶN' :
+      latestOperatorReport.status === 'review_required' ? 'CẦN RÀ SOÁT' : 'KHÔNG CÓ LỖI CHẶN';
+    $('operator-report-status').textContent = 'Đã tạo báo cáo · ' + label +
+      ' · ' + latestOperatorReport.issue_count + ' mã vấn đề. Không có dữ liệu nguồn nào bị thay đổi.';
+  } catch {
+    $('operator-report-status').textContent = 'Không thể tạo báo cáo. Dữ liệu không bị thay đổi.';
+    $('operator-report-preview').style.display = 'none';
+  }
+});
+$('operator-report-json').addEventListener('click', () => {
+  if (!latestOperatorReport) return;
+  try {
+    downloadOperatorArtifact('nam-phuoc-gis-operator-report.json', 'application/json;charset=utf-8',
+      serializeOperatorRecoveryReport(latestOperatorReport));
+    $('operator-report-status').textContent = 'Đã tạo tệp JSON từ báo cáo hiện tại.';
+  } catch {
+    $('operator-report-status').textContent = 'Không thể xuất JSON; hãy tạo lại báo cáo.';
+  }
+});
+$('operator-report-text').addEventListener('click', () => {
+  if (!latestOperatorReport) return;
+  try {
+    downloadOperatorArtifact('nam-phuoc-gis-operator-summary.txt', 'text/plain;charset=utf-8',
+      '\uFEFF' + formatOperatorRecoverySummary(latestOperatorReport));
+    $('operator-report-status').textContent = 'Đã tạo tệp TXT từ báo cáo hiện tại.';
+  } catch {
+    $('operator-report-status').textContent = 'Không thể xuất TXT; hãy tạo lại báo cáo.';
   }
 });
 $('diagnostics-backup').addEventListener('change', async event => {
