@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test('D1.3 two isolated devices with the same base revision produce an explicit conflict', async ({ browser }) => {
+  // Two independent browser contexts plus IndexedDB setup need a wider CI budget.
+  test.setTimeout(60_000);
   const contextA = await browser.newContext();
   const contextB = await browser.newContext();
   const pageA = await contextA.newPage();
@@ -56,7 +58,7 @@ test('D1.3 two isolated devices with the same base revision produce an explicit 
     expect(stateB.conflicts).toHaveLength(1);
     expect(stateB.conflicts[0].remote_payload.title).toBe('Edit accepted from device A');
   } finally {
-    await Promise.all([contextA.close(), contextB.close()]);
+    await Promise.allSettled([contextA.close(), contextB.close()]);
   }
 });
 
