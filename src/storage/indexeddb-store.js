@@ -442,7 +442,7 @@ export async function migrateAndVerifySnapshot(sourceInput, backupEnvelope, opti
   if (migration.status === 'source_changed') {
     return { status: 'source_changed', migration, source_untouched: true };
   }
-  if (migration.status === 'conflict' || migration.status === 'already_migrated') {
+  if (migration.status === 'conflict') {
     return { status: 'conflict', migration, source_untouched: true };
   }
   const verification = await verifySnapshot(source);
