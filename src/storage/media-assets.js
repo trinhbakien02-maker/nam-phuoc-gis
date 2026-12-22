@@ -416,3 +416,84 @@ export async function inspectMediaLinkageIntegrity(records) {
     };
   } finally { db.close(); }
 }
+
+
+/**
+ * Build a non-destructive recovery plan for media lifecycle anomalies.
+ * The caller supplies the current survey snapshot; no record or asset is mutated.
+ * All output is aggregate-only and intentionally excludes identifiers and image data.
+ */
+export async function createMediaLifecycleRecoveryPlan(records) {
+  if (!Array.isArray(records)) throw new TypeError('records must be an array.');
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(['media_assets'], 'readonly');
+    const done = transactionDone(tx);
+    const assets = await requestResult(tx.objectStore('media_assets').getAll());
+    await done;
+
+    const recordIds = new Set(records.map(record => record?.id)
+      .filter(id => typeof id === 'string' && id.length > 0));
+    const assetsByRecord = new Map();
+    let healthyAssetCount = 0;
+    let integrityFailureCount = 0;
+    let invalidAssetCount = 0;
+    let orphanAssetCount = 0;
+
+    for (const asset of assets) {
+      if (!asset || typeof asset.record_id !== 'string' || !asset.record_id ||
+          typeof asset.media_id !== 'string' || !asset.media_id ||
+          !(asset.blob instanceof Blob)) {
+        invalidAssetCount++;
+        continue;
+      }
+      assetsByRecord.set(asset.record_id, (assetsByRecord.get(asset.record_id) || 0) + 1);
+      if (!recordIds.has(asset.record_id)) orphanAssetCount++;
+      try {
+        const valid = await sha256(asset.blob) === asset.sha256 &&
+          asset.blob.size === asset.byte_size && asset.blob.type === asset.mime_type;
+        if (valid) healthyAssetCount++;
+        else integrityFailureCount++;
+      } catch {
+        integrityFailureCount++;
+      }
+    }
+
+    const legacyImageWithoutAssetCount = records.filter(record =>
+      typeof record?.id === 'string' && typeof record.thumb === 'string' &&
+      record.thumb.startsWith('data:image/') && !assetsByRecord.has(record.id)).length;
+
+    const actions = [];
+    if (orphanAssetCount) actions.push({
+      code: 'REVIEW_UNLINKED_ASSETS',
+      count: orphanAssetCount,
+      recommendation: 'Giữ nguyên ảnh; đối chiếu backup và hồ sơ khảo sát trước khi quyết định liên kết lại.'
+    });
+    if (legacyImageWithoutAssetCount) actions.push({
+      code: 'PRESERVE_LEGACY_IMAGE_SOURCE',
+      count: legacyImageWithoutAssetCount,
+      recommendation: 'Giữ nguyên thumbnail nguồn; xác minh backup rồi mới lập kế hoạch nhập Blob.'
+    });
+    if (integrityFailureCount || invalidAssetCount) actions.push({
+      code: 'VERIFY_MEDIA_FROM_BACKUP',
+      count: integrityFailureCount + invalidAssetCount,
+      recommendation: 'Không ghi đè hoặc xóa ảnh lỗi; so sánh SHA-256 với bản backup đã xác minh.'
+    });
+
+    return {
+      read_only: true,
+      privacy_safe: true,
+      automatic_repair_performed: false,
+      deletion_performed: false,
+      record_count: records.length,
+      asset_count: assets.length,
+      healthy_asset_count: healthyAssetCount,
+      unlinked_asset_count: orphanAssetCount,
+      legacy_image_without_asset_count: legacyImageWithoutAssetCount,
+      integrity_failure_count: integrityFailureCount,
+      invalid_asset_count: invalidAssetCount,
+      recovery_required: actions.length > 0,
+      actions
+    };
+  } finally { db.close(); }
+}
