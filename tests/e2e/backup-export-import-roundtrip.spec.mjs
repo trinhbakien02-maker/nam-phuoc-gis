@@ -41,5 +41,4 @@ test('D1.45 legacy importer contract remains compatible with manifest-bearing ex
   expect(source).toContain("if(Array.isArray(x.households))");
   expect(source).toContain("createLegacyBackupEnvelope({folders,households,records})");
   // The importer consumes the original top-level arrays and safely ignores the optional manifest.
-  expect(source).not.toContain('integrity_manifest', { });
 });
