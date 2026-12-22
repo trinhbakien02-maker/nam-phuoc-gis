@@ -821,3 +821,46 @@ test('migration remains safe across a browser reload and repeated operator retry
   expect(afterReload.snapshot.folders).toEqual(['Khảo sát chung']);
   expect(afterReload.source).toEqual(first.source);
 });
+
+
+test('simultaneous copy-only migration requests are idempotent and never duplicate the snapshot', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const source = {
+      records: [{ id: 'parallel-record', notes: 'synthetic' }],
+      households: [{ household_id: 'parallel-house' }],
+      folders: ['Parallel folder']
+    };
+    const outcomes = await Promise.all([
+      store.migrateLegacySnapshot(source),
+      store.migrateLegacySnapshot(source)
+    ]);
+    const snapshot = await store.getSnapshot();
+    return { outcomes, snapshot };
+  });
+  expect(result.outcomes.map(item => item.status).sort()).toEqual(['already_migrated', 'copied']);
+  expect(result.snapshot.records).toHaveLength(1);
+  expect(result.snapshot.records[0].id).toBe('parallel-record');
+  expect(result.snapshot.households).toHaveLength(1);
+  expect(result.snapshot.folders).toEqual(['Parallel folder']);
+});
+
+test('simultaneous migrations from different sources preserve one source and report a conflict', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const first = { records: [{ id: 'parallel-source-a' }], households: [], folders: ['Source A'] };
+    const second = { records: [{ id: 'parallel-source-b' }], households: [], folders: ['Source B'] };
+    const outcomes = await Promise.all([
+      store.migrateLegacySnapshot(first),
+      store.migrateLegacySnapshot(second)
+    ]);
+    const snapshot = await store.getSnapshot();
+    return { outcomes, snapshot };
+  });
+  expect(result.outcomes.map(item => item.status).sort()).toEqual(['conflict', 'copied']);
+  expect(result.snapshot.records).toHaveLength(1);
+  expect(['parallel-source-a', 'parallel-source-b']).toContain(result.snapshot.records[0].id);
+  expect(result.snapshot.folders).toHaveLength(1);
+});
