@@ -1,0 +1,83 @@
+import { getSnapshot, openDatabase } from './indexeddb-store.js';
+
+function validateSnapshot(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.records) ||
+      !Array.isArray(snapshot.households) || !Array.isArray(snapshot.folders)) {
+    throw new TypeError('Snapshot phải có records, households và folders dạng mảng.');
+  }
+  if (snapshot.records.some(row => !row || typeof row !== 'object' ||
+      Array.isArray(row) || typeof row.id !== 'string' || !row.id)) {
+    throw new TypeError('Bản ghi khảo sát thiếu id hợp lệ.');
+  }
+  if (snapshot.households.some(row => !row || typeof row !== 'object' ||
+      Array.isArray(row) || typeof row.household_id !== 'string' || !row.household_id)) {
+    throw new TypeError('Hồ sơ hộ dân thiếu household_id hợp lệ.');
+  }
+  if (snapshot.folders.some(name => typeof name !== 'string' || !name.trim())) {
+    throw new TypeError('Tên folder không hợp lệ.');
+  }
+  const unique = (values, key, label) => {
+    const ids = values.map(value => value[key]);
+    if (new Set(ids).size !== ids.length) throw new TypeError(label + ' bị trùng khóa.');
+  };
+  unique(snapshot.records, 'id', 'ID bản ghi');
+  unique(snapshot.households, 'household_id', 'ID hồ sơ hộ');
+  if (new Set(snapshot.folders.map(name => name.trim().toLocaleLowerCase())).size !== snapshot.folders.length) {
+    throw new TypeError('Danh sách folder có tên trùng nhau sau chuẩn hóa.');
+  }
+  return snapshot;
+}
+
+function transactionDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed.'));
+  });
+}
+
+/**
+ * IndexedDB snapshot adapter for the existing primary entity stores.
+ * Thumbnail data URLs remain embedded in records exactly as supplied.
+ * media_assets and outbox are intentionally not read, cleared or rewritten.
+ */
+export function createIndexedDbSnapshotAdapter() {
+  return Object.freeze({
+    mode: 'indexeddb',
+    async readSnapshot() {
+      return getSnapshot();
+    },
+    async writeSnapshot(input) {
+      const snapshot = validateSnapshot(input);
+      const db = await openDatabase();
+      try {
+        const tx = db.transaction(['records', 'households', 'folders'], 'readwrite');
+        const done = transactionDone(tx);
+        const records = tx.objectStore('records');
+        const households = tx.objectStore('households');
+        const folders = tx.objectStore('folders');
+        records.clear();
+        households.clear();
+        folders.clear();
+        snapshot.records.forEach(record => records.add(record));
+        snapshot.households.forEach(household => households.add(household));
+        snapshot.folders.forEach(name => folders.add({ name }));
+        await done;
+      } finally {
+        db.close();
+      }
+      const actual = await getSnapshot();
+      const same = JSON.stringify(actual.records) === JSON.stringify(snapshot.records) &&
+        JSON.stringify(actual.households) === JSON.stringify(snapshot.households) &&
+        JSON.stringify(actual.folders) === JSON.stringify(snapshot.folders);
+      if (!same) {
+        return { status: 'verification_failed', counts: {
+          records: actual.records.length, households: actual.households.length, folders: actual.folders.length
+        }};
+      }
+      return { status: 'saved_verified', counts: {
+        records: actual.records.length, households: actual.households.length, folders: actual.folders.length
+      }};
+    }
+  });
+}
