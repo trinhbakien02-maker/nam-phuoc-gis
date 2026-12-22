@@ -341,3 +341,61 @@ test('IndexedDB snapshot remains consistent through three write-backup-restore c
     expect(result[index].folder).toBe('Cycle ' + cycle);
   }
 });
+
+
+test('D1.23 an interrupted IndexedDB replacement transaction rolls back and remains readable after reload in another tab', async ({ page, context }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const first = await page.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    const baseline = {
+      records: [{ id: 'd123-baseline-record', notes: 'preserve after interruption', selectedGps: { lat: 15.8, lon: 108.2 } }],
+      households: [{ household_id: 'd123-baseline-house', risk_review: { status: 'reviewed' } }],
+      folders: ['D1.23 baseline']
+    };
+    const saved = await adapter.writeSnapshot(baseline);
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('nam-phuoc-2027-gis');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction(['records', 'households', 'folders'], 'readwrite');
+    const done = new Promise(resolve => {
+      tx.onabort = () => resolve('aborted');
+      tx.oncomplete = () => resolve('completed');
+      tx.onerror = () => {};
+    });
+    tx.objectStore('records').clear();
+    tx.objectStore('households').clear();
+    tx.objectStore('folders').clear();
+    tx.objectStore('records').add({ id: 'd123-partial-write-must-not-survive' });
+    tx.abort();
+    const interruption = await done;
+    db.close();
+    return { saved, interruption };
+  });
+  expect(first.saved.status).toBe('saved_verified');
+  expect(first.interruption).toBe('aborted');
+
+  const secondPage = await context.newPage();
+  await secondPage.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const recovered = await secondPage.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    const snapshot = await adapter.readSnapshot();
+    const verification = await adapter.writeSnapshot(snapshot);
+    return { snapshot, verification };
+  });
+  expect(recovered.verification.status).toBe('saved_verified');
+  expect(recovered.snapshot.records).toEqual([{
+    id: 'd123-baseline-record',
+    notes: 'preserve after interruption',
+    selectedGps: { lat: 15.8, lon: 108.2 }
+  }]);
+  expect(recovered.snapshot.households).toEqual([{
+    household_id: 'd123-baseline-house',
+    risk_review: { status: 'reviewed' }
+  }]);
+  expect(recovered.snapshot.folders).toEqual(['D1.23 baseline']);
+  await secondPage.close();
+});
