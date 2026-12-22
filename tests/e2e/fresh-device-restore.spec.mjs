@@ -219,3 +219,79 @@ test('D1.33 confirms source and target browser contexts remain isolated during r
   }
 });
 
+test('D1.34 preserves synthetic IndexedDB records and media after page reload and tab recreation', async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    let page = await context.newPage();
+    await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+    const seeded = await page.evaluate(async () => {
+      const store = await import('/src/storage/indexeddb-store.js');
+      const media = await import('/src/storage/media-assets.js');
+      const db = await store.openDatabase();
+      try {
+        const tx = db.transaction(['records', 'households', 'folders'], 'readwrite');
+        tx.objectStore('records').add({
+          id: 'd134-reload-record',
+          householdId: 'd134-reload-household',
+          lat: 15.8,
+          lon: 108.3,
+          surveyData: { flood_depth_cm: 37, access_passability: 'synthetic_review' },
+          coordinateReviewHistory: [{ decision: 'synthetic_confirmed' }]
+        });
+        tx.objectStore('households').add({
+          household_id: 'd134-reload-household',
+          household_code: 'NP-D134-TEST',
+          priority_assessment: { status: 'draft', score: 0 }
+        });
+        tx.objectStore('folders').add({ name: 'D1.34 reload recovery' });
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error || new Error('Synthetic seed transaction aborted.'));
+        });
+      } finally { db.close(); }
+      await media.storeMediaAsset({
+        record_id: 'd134-reload-record',
+        media_id: 'd134-reload-media',
+        blob: new Blob(['d134-synthetic-media-bytes'], { type: 'image/png' })
+      });
+      return { status: 'seeded' };
+    });
+    expect(seeded.status).toBe('seeded');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.close();
+    page = await context.newPage();
+    await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+
+    const recovered = await page.evaluate(async () => {
+      const store = await import('/src/storage/indexeddb-store.js');
+      const media = await import('/src/storage/media-assets.js');
+      const snapshot = await store.getSnapshot();
+      const asset = await media.getMediaAsset('d134-reload-media');
+      return {
+        record: snapshot.records.find(item => item.id === 'd134-reload-record') || null,
+        household: snapshot.households.find(item => item.household_id === 'd134-reload-household') || null,
+        folders: snapshot.folders,
+        media: asset ? {
+          record_id: asset.record_id,
+          mime_type: asset.mime_type,
+          byte_size: asset.byte_size,
+          integrity_ok: asset.integrity?.ok,
+          bytes: Array.from(new Uint8Array(await asset.blob.arrayBuffer()))
+        } : null
+      };
+    });
+
+    expect(recovered.record.surveyData.flood_depth_cm).toBe(37);
+    expect(recovered.record.coordinateReviewHistory[0].decision).toBe('synthetic_confirmed');
+    expect(recovered.household.priority_assessment).toEqual({ status: 'draft', score: 0 });
+    expect(recovered.folders).toContain('D1.34 reload recovery');
+    expect(recovered.media.record_id).toBe('d134-reload-record');
+    expect(recovered.media.mime_type).toBe('image/png');
+    expect(recovered.media.integrity_ok).toBe(true);
+    expect(recovered.media.bytes).toEqual(Array.from(new TextEncoder().encode('d134-synthetic-media-bytes')));
+  } finally {
+    await context.close();
+  }
+});
