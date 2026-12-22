@@ -105,3 +105,23 @@ test('legacy adapter rolls back previously written keys when a later write fails
   expect(result.households).toBe('[{"household_id":"old-house"}]');
   expect(result.folders).toBe('["old-folder"]');
 });
+
+
+test('legacy adapter rejects duplicate identities using the IndexedDB adapter rules', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { createLegacyLocalStorageAdapter } = await import('/src/storage/legacy-localstorage-adapter.js');
+    const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+    const adapter = createLegacyLocalStorageAdapter(storage);
+    const cases = [
+      { records: [{ id: 'same' }, { id: 'same' }], households: [], folders: [] },
+      { records: [], households: [{ household_id: 'same' }, { household_id: 'same' }], folders: [] },
+      { records: [], households: [], folders: ['Khảo sát chung', ' khảo sát chung '] }
+    ];
+    return cases.map(snapshot => {
+      try { adapter.writeSnapshot(snapshot); return false; }
+      catch { return true; }
+    });
+  });
+  expect(result).toEqual([true, true, true]);
+});
