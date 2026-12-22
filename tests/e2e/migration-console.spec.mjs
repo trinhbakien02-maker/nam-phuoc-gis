@@ -294,7 +294,9 @@ test('combined restore console requires two valid backups and explicit operator 
   const preflight = page.getByRole('button', { name: 'Kiểm tra cả hai backup' });
   await expect(preflight).toBeEnabled();
   await preflight.click();
-  await expect(page.locator('#combined-status')).toContainText('PREFLIGHT ĐẠT');
+  const preflightStatus = page.locator('#combined-status');
+  const preflightReport = page.locator('#combined-report');
+  await expect(preflightStatus, 'Combined restore preflight diagnostic: ' + await preflightReport.textContent()).toContainText('PREFLIGHT ĐẠT');
   await expect(page.locator('#combined-confirm')).toBeEnabled();
   const restore = page.getByRole('button', { name: 'Phục hồi kết hợp hồ sơ + ảnh' });
   await expect(restore).toBeDisabled();
