@@ -45,22 +45,23 @@ test('D1.3 two isolated devices with the same base revision produce an explicit 
       return { entity:await repo.readLocalEntity('record','d13-shared-record'),
         rows:await outbox.listOfflineChanges(), conflicts:await conflicts.listUnresolvedConflicts() };
     });
-    return { changeA, changeB, resultA, resultB, stateB };
+    expect(changeA.base_revision).toBe(1);
+    expect(changeB.base_revision).toBe(1);
+    expect(changeA.device_id).not.toBe(changeB.device_id);
+    expect(resultA.synced).toBe(2);
+    expect(resultB.synced).toBe(1);
+    expect(resultB.conflicts).toBe(1);
+    expect(stateB.entity.entity.title).toBe('Edit from device B');
+    expect(stateB.rows.find(x=>x.idempotency_key==='synthetic-device-B-update').status).toBe('conflict');
+    expect(stateB.conflicts).toHaveLength(1);
+    expect(stateB.conflicts[0].remote_payload.title).toBe('Edit accepted from device A');
   } finally {
     await Promise.all([contextA.close(), contextB.close()]);
   }
-}).then(({ changeA, changeB, resultA, resultB, stateB }) => {
-  expect(changeA.base_revision).toBe(1);
-  expect(changeB.base_revision).toBe(1);
-  expect(changeA.device_id).not.toBe(changeB.device_id);
-  expect(resultA.synced).toBe(2);
-  expect(resultB.synced).toBe(1);
-  expect(resultB.conflicts).toBe(1);
-  expect(stateB.entity.entity.title).toBe('Edit from device B');
-  expect(stateB.rows.find(x=>x.idempotency_key==='synthetic-device-B-update').status).toBe('conflict');
-  expect(stateB.conflicts).toHaveLength(1);
-  expect(stateB.conflicts[0].remote_payload.title).toBe('Edit accepted from device A');
 });
+
+/*
+*/
 
 test('D1.3 interrupted batch preserves acknowledged, failed and not-yet-attempted changes', async ({ page }) => {
   await page.goto('/');
