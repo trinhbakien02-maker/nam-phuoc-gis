@@ -49,6 +49,26 @@ export function createIndexedDbSnapshotAdapter() {
     },
     async writeSnapshot(input) {
       const snapshot = validateSnapshot(input);
+      // Preflight the complete payload before opening a write transaction.
+      // IndexedDB uses the structured-clone algorithm; validating the full
+      // snapshot first prevents a later DataCloneError from following queued clears.
+      try {
+        if (typeof structuredClone === 'function') structuredClone(snapshot);
+        else {
+          snapshot.records.forEach(record => {
+            if (record && Object.values(record).some(value => typeof value === 'function')) {
+              throw new DOMException('Snapshot contains a non-cloneable value.', 'DataCloneError');
+            }
+          });
+          snapshot.households.forEach(household => {
+            if (household && Object.values(household).some(value => typeof value === 'function')) {
+              throw new DOMException('Snapshot contains a non-cloneable value.', 'DataCloneError');
+            }
+          });
+        }
+      } catch (error) {
+        throw error;
+      }
       const db = await openDatabase();
       try {
         const tx = db.transaction(['records', 'households', 'folders'], 'readwrite');
