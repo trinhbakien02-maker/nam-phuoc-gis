@@ -173,3 +173,100 @@ test('aborted IndexedDB transaction never leaves an entity without its outbox ch
   expect(result.rows).toHaveLength(0);
   expect(result.revision).toBeNull();
 });
+
+
+test('interrupted readwrite transaction rolls back every queued write', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { openDatabase } = await import('/src/storage/indexeddb-store.js');
+    const db = await openDatabase();
+    const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+    tx.objectStore('records').put({ id: 'interrupted-write-record', title: 'must roll back' });
+    tx.objectStore('outbox').put({
+      change_id: 'interrupted-write-change', idempotency_key: 'interrupted-write-key',
+      project_id: 'NAM PHUOC 2027', entity_type: 'record', entity_id: 'interrupted-write-record',
+      operation: 'create', payload: { id: 'interrupted-write-record' }, status: 'pending',
+      attempts: 0, created_at: new Date().toISOString()
+    });
+    tx.objectStore('meta').put({ key: 'local-revision:record:interrupted-write-record', revision: 1 });
+    tx.abort();
+    const aborted = await new Promise(resolve => {
+      tx.onabort = () => resolve(true);
+      tx.onerror = () => resolve(true);
+      tx.oncomplete = () => resolve(false);
+    });
+    db.close();
+    const verifyDb = await openDatabase();
+    const verify = verifyDb.transaction(['records', 'outbox', 'meta'], 'readonly');
+    const counts = await Promise.all(['records', 'outbox', 'meta'].map(name =>
+      new Promise((resolve, reject) => {
+        const request = verify.objectStore(name).count();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      })
+    ));
+    await new Promise((resolve, reject) => {
+      verify.oncomplete = resolve; verify.onerror = () => reject(verify.error);
+      verify.onabort = () => reject(verify.error);
+    });
+    verifyDb.close();
+    return { aborted, counts };
+  });
+  expect(result.aborted).toBe(true);
+  expect(result.counts).toEqual([0, 0, 0]);
+  await page.reload();
+  const afterReload = await page.evaluate(async () => {
+    const repo = await import('/src/storage/local-first-repository.js');
+    return repo.readLocalEntity('record', 'interrupted-write-record');
+  });
+  expect(afterReload).toBeNull();
+});
+
+test('large synthetic image Blob is stored and SHA-256 verified without data loss', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const media = await import('/src/storage/media-assets.js');
+    const bytes = new Uint8Array(3 * 1024 * 1024);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+    const blob = new Blob([bytes], { type: 'image/jpeg' });
+    const saved = await media.storeMediaAsset({
+      record_id: 'large-media-record', media_id: 'large-media-asset', blob,
+      source: 'synthetic-resilience-test'
+    });
+    const loaded = await media.getMediaAsset('large-media-asset');
+    const summary = await media.getMediaStorageSummary();
+    return {
+      saved, integrity: loaded.integrity, loadedSize: loaded.blob.size,
+      summary
+    };
+  });
+  expect(result.saved.byte_size).toBe(3 * 1024 * 1024);
+  expect(result.integrity.ok).toBe(true);
+  expect(result.loadedSize).toBe(3 * 1024 * 1024);
+  expect(result.summary.total_bytes).toBe(3 * 1024 * 1024);
+});
+
+test('storage diagnostics flags high and critical quota estimates without writing project data', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'storage');
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { estimate: async () => ({ usage: 920, quota: 1000 }) }
+    });
+    const diagnostics = await import('/src/storage/storage-diagnostics.js');
+    const critical = await diagnostics.inspectStorageReadiness();
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { estimate: async () => ({ usage: 800, quota: 1000 }) }
+    });
+    const high = await diagnostics.inspectStorageReadiness();
+    if (original) Object.defineProperty(navigator, 'storage', original);
+    return {
+      critical: { warning: critical.quota.warning, ready: critical.ready_for_fieldwork },
+      high: { warning: high.quota.warning, ready: high.ready_for_fieldwork }
+    };
+  });
+  expect(result.critical).toEqual({ warning: 'critical', ready: false });
+  expect(result.high.warning).toBe('high');
+});
