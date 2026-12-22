@@ -634,3 +634,121 @@ test('snapshot SHA-256 manifest is stable across object key ordering and detects
   expect(result.changed.ok).toBe(false);
 });
 
+
+
+test('combined project and media backup restores atomically with explicit record linkage', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const media = await import('/src/storage/media-assets.js');
+    const combined = await import('/src/storage/combined-backup-restore.js');
+    const record = { id: 'combined-record-1', thumb: 'data:image/png;base64,QUJD', surveyData: { flood_depth_cm: 40 } };
+    await media.storeMediaAsset({
+      record_id: record.id, media_id: 'combined-media-1',
+      blob: new Blob(['image-evidence'], { type: 'image/png' })
+    });
+    const projectBackup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [record], households: [{ household_id: 'combined-house-1', status: 'provisional' }],
+      folders: ['Khảo sát chung']
+    };
+    projectBackup.snapshot_manifest = await store.createSnapshotIntegrityManifest(projectBackup);
+    projectBackup.media_manifest = await store.createMediaIntegrityReport(projectBackup);
+    const mediaBackup = await media.createMediaBackupEnvelope();
+    const db = await store.openDatabase();
+    const tx = db.transaction(['records', 'households', 'folders', 'meta', 'media_assets'], 'readwrite');
+    for (const name of ['records', 'households', 'folders', 'meta', 'media_assets']) tx.objectStore(name).clear();
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    const bundle = { project: 'NAM PHUOC 2027', project_backup: projectBackup, media_backup: mediaBackup };
+    const preflight = await combined.inspectCombinedRestoreBundle(bundle);
+    const restored = await combined.restoreCombinedBackupToEmptyDatabase(bundle);
+    const snapshot = await store.getSnapshot();
+    const asset = await media.getMediaAsset('combined-media-1');
+    return { preflight, restored, snapshot, asset };
+  });
+  expect(result.preflight.valid).toBe(true);
+  expect(result.preflight.linkage.linked_assets).toBe(1);
+  expect(result.restored.status).toBe('restored_verified');
+  expect(result.restored.media_assets_verification.ok).toBe(true);
+  expect(result.snapshot.records[0].surveyData.flood_depth_cm).toBe(40);
+  expect(result.snapshot.households[0].household_id).toBe('combined-house-1');
+  expect(result.asset.integrity.ok).toBe(true);
+});
+
+test('combined restore rejects dangling media references before touching target', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const media = await import('/src/storage/media-assets.js');
+    const combined = await import('/src/storage/combined-backup-restore.js');
+    await media.storeMediaAsset({
+      record_id: 'record-not-in-snapshot', media_id: 'dangling-combined-media',
+      blob: new Blob(['orphan'], { type: 'image/png' })
+    });
+    const projectBackup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'valid-record' }], households: [], folders: []
+    };
+    projectBackup.snapshot_manifest = await store.createSnapshotIntegrityManifest(projectBackup);
+    projectBackup.media_manifest = await store.createMediaIntegrityReport(projectBackup);
+    const mediaBackup = await media.createMediaBackupEnvelope();
+    const db = await store.openDatabase();
+    const tx = db.transaction(['media_assets'], 'readwrite');
+    tx.objectStore('media_assets').clear();
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    const outcome = await combined.restoreCombinedBackupToEmptyDatabase({
+      project: 'NAM PHUOC 2027', project_backup: projectBackup, media_backup: mediaBackup
+    });
+    return { outcome, snapshot: await store.getSnapshot(), media: await media.getMediaStorageSummary() };
+  });
+  expect(result.outcome.status).toBe('bundle_invalid');
+  expect(result.outcome.target_untouched).toBe(true);
+  expect(result.outcome.preflight.linkage.dangling_assets).toHaveLength(1);
+  expect(result.snapshot.records).toHaveLength(0);
+  expect(result.media.count).toBe(0);
+});
+
+test('combined restore refuses target when any media asset already exists', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const media = await import('/src/storage/media-assets.js');
+    const combined = await import('/src/storage/combined-backup-restore.js');
+    await media.storeMediaAsset({
+      record_id: 'target-existing-record', media_id: 'target-existing-media',
+      blob: new Blob(['existing'], { type: 'image/png' })
+    });
+    const projectBackup = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'incoming-record' }], households: [], folders: []
+    };
+    projectBackup.snapshot_manifest = await store.createSnapshotIntegrityManifest(projectBackup);
+    projectBackup.media_manifest = await store.createMediaIntegrityReport(projectBackup);
+    const mediaBackup = await media.createMediaBackupEnvelope();
+    const db = await store.openDatabase();
+    const tx = db.transaction(['media_assets'], 'readwrite');
+    tx.objectStore('media_assets').clear();
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    await media.storeMediaAsset({
+      record_id: 'unrelated-target-record', media_id: 'unrelated-target-media',
+      blob: new Blob(['keep'], { type: 'image/png' })
+    });
+    const outcome = await combined.restoreCombinedBackupToEmptyDatabase({
+      project: 'NAM PHUOC 2027', project_backup: projectBackup, media_backup: mediaBackup
+    });
+    return { outcome, snapshot: await store.getSnapshot(), media: await media.getMediaStorageSummary() };
+  });
+  expect(result.outcome.status).toBe('target_not_empty');
+  expect(result.outcome.target_untouched).toBe(true);
+  expect(result.snapshot.records).toHaveLength(0);
+  expect(result.media.count).toBe(1);
+});
