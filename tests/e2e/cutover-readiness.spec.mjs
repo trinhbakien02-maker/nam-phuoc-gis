@@ -71,4 +71,6 @@ test('cutover readiness blocks mismatched snapshots and dangling household/media
   expect(report.household_links.dangling).toHaveLength(1);
   expect(report.media_linkage.dangling_assets).toHaveLength(1);
   expect(report.media_integrity.ok).toBe(true);
+  expect(report.media_assets_integrity.ok).toBe(false);
+  expect(report.blockers.join(' ')).toContain('Blob media asset');
 });
