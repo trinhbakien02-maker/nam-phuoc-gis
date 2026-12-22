@@ -191,3 +191,45 @@ test('D1.25 operator recovery report provides aggregate counts without exporting
   expect(result.serialized).not.toContain('Private household name');
   expect(result.serialized).not.toContain('private note a');
 });
+
+
+test('D1.26 exported JSON and text summaries contain only privacy-safe aggregate diagnostics', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    localStorage.setItem('np27_gis_v12', JSON.stringify([
+      { id: 'D1_26_PRIVATE_RECORD_ID', notes: 'D1_26_PRIVATE_NOTE', thumb: 'data:image/jpeg;base64,QUJD' }
+    ]));
+    localStorage.setItem('np27_gis_v12_households', JSON.stringify([
+      { household_id: 'D1_26_PRIVATE_HOUSE_ID', name: 'D1_26_PRIVATE_NAME' }
+    ]));
+    localStorage.setItem('np27_gis_v12_folders', JSON.stringify(['Synthetic folder']));
+    const module = await import('/src/storage/storage-diagnostics.js');
+    const report = await module.createOperatorRecoveryReport();
+    const json = module.serializeOperatorRecoveryReport(report);
+    const summary = module.formatOperatorRecoverySummary(report);
+    return { report, json, summary };
+  });
+  const combined = result.json + result.summary;
+  for (const secret of ['D1_26_PRIVATE_RECORD_ID', 'D1_26_PRIVATE_NOTE', 'D1_26_PRIVATE_HOUSE_ID', 'D1_26_PRIVATE_NAME']) {
+    expect(combined).not.toContain(secret);
+  }
+  expect(JSON.parse(result.json).privacy.contains_record_ids).toBe(false);
+  expect(JSON.parse(result.json).read_only).toBe(true);
+  expect(result.summary).toContain('BÁO CÁO CHẨN ĐOÁN VẬN HÀNH');
+  expect(result.summary).toContain('TỔNG QUAN DỮ LIỆU');
+  expect(result.summary).toContain('KHUYẾN NGHỊ');
+});
+
+test('D1.26 export serializers reject malformed or untrusted report objects', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const module = await import('/src/storage/storage-diagnostics.js');
+    const attempts = [];
+    for (const fn of [module.serializeOperatorRecoveryReport, module.formatOperatorRecoverySummary]) {
+      try { fn({ report_type: 'OTHER', read_only: true, issues: [], inventory: {}, recommendations: [] }); attempts.push(false); }
+      catch { attempts.push(true); }
+    }
+    return attempts;
+  });
+  expect(result).toEqual([true, true]);
+});
