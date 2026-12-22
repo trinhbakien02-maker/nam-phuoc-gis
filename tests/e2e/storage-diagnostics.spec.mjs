@@ -66,3 +66,65 @@ test('backup diagnostics reject unsupported project and missing manifest without
   expect(result.report.errors.join(' ')).toContain('Sai mã dự án');
   expect(result.snapshot.records).toHaveLength(0);
 });
+
+
+test('legacy localStorage inventory is read-only and reports counts without exposing record contents', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const source = {
+      records: JSON.stringify([
+        { id: 'legacy-a', thumb: 'data:image/jpeg;base64,QUJD', notes: 'synthetic-only' },
+        { id: 'legacy-b', notes: 'synthetic-only' }
+      ]),
+      households: JSON.stringify([{ household_id: 'legacy-house' }]),
+      folders: JSON.stringify(['Khảo sát chung'])
+    };
+    localStorage.setItem('np27_gis_v12', source.records);
+    localStorage.setItem('np27_gis_v12_households', source.households);
+    localStorage.setItem('np27_gis_v12_folders', source.folders);
+    const module = await import('/src/storage/storage-diagnostics.js');
+    const before = Object.fromEntries(Object.keys(source).map(k => [
+      k, localStorage.getItem({
+        records: 'np27_gis_v12',
+        households: 'np27_gis_v12_households',
+        folders: 'np27_gis_v12_folders'
+      }[k])
+    ]));
+    const report = module.inspectLegacyLocalStorageInventory();
+    const after = Object.fromEntries(Object.keys(source).map(k => [
+      k, localStorage.getItem({
+        records: 'np27_gis_v12',
+        households: 'np27_gis_v12_households',
+        folders: 'np27_gis_v12_folders'
+      }[k])
+    ]));
+    return { report, before, after };
+  });
+  expect(result.report.read_only).toBe(true);
+  expect(result.report.valid).toBe(true);
+  expect(result.report.totals.records).toBe(2);
+  expect(result.report.totals.households).toBe(1);
+  expect(result.report.totals.folders).toBe(1);
+  expect(result.report.totals.records_with_thumbnail).toBe(1);
+  expect(result.report.before).toBeUndefined();
+  expect(JSON.stringify(result.report)).not.toContain('synthetic-only');
+  expect(result.before).toEqual(result.after);
+});
+
+test('legacy localStorage inventory flags malformed JSON without modifying the source', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    localStorage.setItem('np27_gis_v12', '{malformed');
+    localStorage.setItem('np27_gis_v12_households', '[]');
+    localStorage.setItem('np27_gis_v12_folders', '[]');
+    const module = await import('/src/storage/storage-diagnostics.js');
+    const before = localStorage.getItem('np27_gis_v12');
+    const report = module.inspectLegacyLocalStorageInventory();
+    const after = localStorage.getItem('np27_gis_v12');
+    return { report, before, after };
+  });
+  expect(result.report.valid).toBe(false);
+  expect(result.report.entries.records.valid_json).toBe(false);
+  expect(result.report.errors.join(' ')).toContain('np27_gis_v12');
+  expect(result.before).toBe(result.after);
+});
