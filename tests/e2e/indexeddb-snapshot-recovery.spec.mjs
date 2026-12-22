@@ -168,3 +168,95 @@ test('IndexedDB adapter snapshot exports and restores through the verified porta
   expect(result.after.households[0].priority_assessment.scores.C1).toBe(15);
   expect(result.after.folders).toEqual(['Backup kiểm thử D1.11']);
 });
+
+
+test('portable restore rejects a tampered snapshot and leaves the target untouched', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const envelope = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'tamper-check-record', surveyData: { flood_depth_cm: 20 } }],
+      households: [{ household_id: 'tamper-check-house' }],
+      folders: ['Tamper test']
+    };
+    envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
+    envelope.media_manifest = await store.createMediaIntegrityReport(envelope);
+    envelope.records[0].surveyData.flood_depth_cm = 99;
+    const restore = await store.restoreBackupToEmptyDatabase(envelope);
+    const after = await store.getSnapshot();
+    return { restore, after };
+  });
+  expect(result.restore.status).toBe('backup_snapshot_mismatch');
+  expect(result.restore.target_untouched).toBe(true);
+  expect(result.after.records).toHaveLength(0);
+  expect(result.after.households).toHaveLength(0);
+});
+
+test('portable restore rejects missing media manifest and leaves the target untouched', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const envelope = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'missing-media-manifest-record' }],
+      households: [], folders: []
+    };
+    envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
+    const restore = await store.restoreBackupToEmptyDatabase(envelope);
+    return { restore, after: await store.getSnapshot() };
+  });
+  expect(result.restore.status).toBe('backup_manifest_missing');
+  expect(result.restore.target_untouched).toBe(true);
+  expect(result.after.records).toHaveLength(0);
+});
+
+test('portable restore rejects changed media bytes even when snapshot manifest is refreshed', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const envelope = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'changed-media-record', thumb: 'data:image/png;base64,QUJD' }],
+      households: [], folders: []
+    };
+    envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
+    envelope.media_manifest = await store.createMediaIntegrityReport(envelope);
+    envelope.records[0].thumb = 'data:image/png;base64,REVG';
+    envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
+    const restore = await store.restoreBackupToEmptyDatabase(envelope);
+    return { restore, after: await store.getSnapshot() };
+  });
+  expect(result.restore.status).toBe('backup_media_mismatch');
+  expect(result.restore.target_untouched).toBe(true);
+  expect(result.after.records).toHaveLength(0);
+});
+
+test('portable restore refuses a non-empty IndexedDB target without overwriting it', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    await adapter.writeSnapshot({
+      records: [{ id: 'existing-target-record', notes: 'must remain' }],
+      households: [{ household_id: 'existing-target-house' }],
+      folders: ['Existing target']
+    });
+    const envelope = {
+      project: 'NAM PHUOC 2027', schema: 'PHOTO-TO-GIS-1.5',
+      records: [{ id: 'incoming-record' }],
+      households: [{ household_id: 'incoming-house' }],
+      folders: ['Incoming backup']
+    };
+    envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
+    envelope.media_manifest = await store.createMediaIntegrityReport(envelope);
+    const restore = await store.restoreBackupToEmptyDatabase(envelope);
+    return { restore, after: await adapter.readSnapshot() };
+  });
+  expect(result.restore.status).toBe('target_not_empty');
+  expect(result.restore.target_untouched).toBe(true);
+  expect(result.after.records.map(row => row.id)).toEqual(['existing-target-record']);
+  expect(result.after.households.map(row => row.household_id)).toEqual(['existing-target-house']);
+  expect(result.after.folders).toEqual(['Existing target']);
+});
