@@ -142,3 +142,80 @@ test('D1.27 rejects a tampered project backup before writing to a fresh browser 
     await targetContext.close();
   }
 });
+
+test('D1.33 confirms source and target browser contexts remain isolated during restore', async ({ browser }) => {
+  const sourceContext = await browser.newContext();
+  const targetContext = await browser.newContext();
+  try {
+    const sourcePage = await sourceContext.newPage();
+    await sourcePage.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+    const bundle = await buildSyntheticCombinedBundle(sourcePage);
+
+    const sourceBefore = await sourcePage.evaluate(async () => {
+      const store = await import('/src/storage/indexeddb-store.js');
+      const media = await import('/src/storage/media-assets.js');
+      const snapshot = await store.getSnapshot();
+      return {
+        records: snapshot.records.length,
+        households: snapshot.households.length,
+        folders: snapshot.folders.length,
+        mediaAssetExists: Boolean(await media.getMediaAsset('d127-synthetic-media'))
+      };
+    });
+    expect(sourceBefore).toEqual({
+      records: 0,
+      households: 0,
+      folders: 0,
+      mediaAssetExists: false
+    });
+
+    const targetPage = await targetContext.newPage();
+    await targetPage.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+    const targetBefore = await targetPage.evaluate(async () => {
+      const store = await import('/src/storage/indexeddb-store.js');
+      const media = await import('/src/storage/media-assets.js');
+      const snapshot = await store.getSnapshot();
+      return {
+        records: snapshot.records.length,
+        households: snapshot.households.length,
+        folders: snapshot.folders.length,
+        mediaAssetExists: Boolean(await media.getMediaAsset('d127-synthetic-media'))
+      };
+    });
+    expect(targetBefore).toEqual(sourceBefore);
+
+    const restored = await targetPage.evaluate(async bundleInput => {
+      const restore = await import('/src/storage/combined-backup-restore.js');
+      const store = await import('/src/storage/indexeddb-store.js');
+      const outcome = await restore.restoreCombinedBackupToEmptyDatabase(bundleInput);
+      const snapshot = await store.getSnapshot();
+      return {
+        status: outcome.status,
+        recordId: snapshot.records[0]?.id,
+        householdId: snapshot.households[0]?.household_id
+      };
+    }, bundle);
+    expect(restored).toEqual({
+      status: 'restored_verified',
+      recordId: 'd127-synthetic-record',
+      householdId: 'd127-synthetic-household'
+    });
+
+    const sourceAfter = await sourcePage.evaluate(async () => {
+      const store = await import('/src/storage/indexeddb-store.js');
+      const media = await import('/src/storage/media-assets.js');
+      const snapshot = await store.getSnapshot();
+      return {
+        records: snapshot.records.length,
+        households: snapshot.households.length,
+        folders: snapshot.folders.length,
+        mediaAssetExists: Boolean(await media.getMediaAsset('d127-synthetic-media'))
+      };
+    });
+    expect(sourceAfter).toEqual(sourceBefore);
+  } finally {
+    await sourceContext.close();
+    await targetContext.close();
+  }
+});
+
