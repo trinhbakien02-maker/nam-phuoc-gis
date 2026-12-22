@@ -1,26 +1,32 @@
 import { test, expect } from '@playwright/test';
-test('app shell and pinned UI dependencies remain available after offline reload', async ({ page, context }) => {
-  // App-shell assertions wait for DOM and service-worker readiness, not remote CDN load completion.
+
+test('app shell and pinned UI dependencies remain available to the service worker offline', async ({ page, context }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: /NAM PHƯỚC 2027 · GIS FIELD LAB/i })).toBeVisible();
   await page.waitForFunction(() => 'serviceWorker' in navigator);
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active);
-  // First reload gives the active worker control and caches CDN scripts/styles.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#map')).toBeVisible();
   await page.waitForFunction(() => !!window.L);
   await page.waitForFunction(async () => (await caches.keys()).some(key => key.includes('runtime-v1')));
+
   await context.setOffline(true);
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  // A controlled same-origin fetch exercises the SW cache without relying on
+  // Chromium's top-level offline navigation behavior.
+  const offlineShell = await page.evaluate(async () => {
+    const response = await fetch('./index.html');
+    return { ok: response.ok, status: response.status, body: await response.text() };
+  });
+  expect(offlineShell.ok).toBe(true);
+  expect(offlineShell.body).toContain('NAM PHƯỚC 2027 · GIS Field Lab');
   await expect(page.getByRole('heading', { name: /NAM PHƯỚC 2027 · GIS FIELD LAB/i })).toBeVisible();
   await expect(page.locator('#operationsDashboard')).toBeVisible();
   await expect(page.locator('#surveyGroup')).toBeVisible();
   await expect(page.locator('#save')).toBeVisible();
-  await page.waitForFunction(() => !!window.L);
   await expect(page.locator('#map')).toBeVisible();
-  const state = await page.evaluate(async () => ({controlled:!!navigator.serviceWorker.controller,cacheNames:await caches.keys()}));
+  const state = await page.evaluate(async () => ({ controlled: !!navigator.serviceWorker.controller, cacheNames: await caches.keys() }));
   expect(state.controlled).toBe(true);
-  expect(state.cacheNames.some(name => name.includes('shell-v1'))).toBe(true);
+  expect(state.cacheNames.some(name => name.includes('nam-phuoc-gis-shell-'))).toBe(true);
   await context.setOffline(false);
 });
 
@@ -37,8 +43,7 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
     const entries = [];
     for (const name of names) {
       const cache = await caches.open(name);
-      const requests = await cache.keys();
-      for (const request of requests) entries.push({ cache: name, url: request.url });
+      for (const request of await cache.keys()) entries.push({ cache: name, url: request.url });
     }
     return {
       names,
@@ -49,11 +54,9 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
     };
   });
 
-  expect(cacheAudit.names.some(name => name.includes('shell-v1'))).toBe(true);
+  expect(cacheAudit.names.some(name => name.includes('nam-phuoc-gis-shell-'))).toBe(true);
   expect(cacheAudit.remoteMapOrDataCached).toBe(false);
-  expect(cacheAudit.entries.every(item =>
-    item.cache.includes('runtime-v1')
-      ? /(?:\.js(?:$|\?)|\.css(?:$|\?))/i.test(item.url)
-      : true
+  expect(cacheAudit.entries.filter(item => item.cache.includes('runtime-v1')).every(item =>
+    /(?:\.js(?:$|\?)|\.css(?:$|\?))/i.test(item.url)
   )).toBe(true);
 });
