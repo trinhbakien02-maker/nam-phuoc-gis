@@ -300,7 +300,12 @@ $('migrate').addEventListener('click', async () => {
       return;
     }
     $('migration-result').textContent = 'Đang sao chép và đối chiếu. Không đóng tab…';
-    const result = await migrateAndVerifySnapshot(freshPreview.snapshot, verifiedBackup, {\n      validateSource: () => {\n        try { return compareSnapshots(freshPreview.snapshot, readLegacySnapshot().snapshot).ok; }\n        catch { return false; }\n      }\n    });
+    const result = await migrateAndVerifySnapshot(freshPreview.snapshot, verifiedBackup, {
+      validateSource: () => {
+        try { return compareSnapshots(freshPreview.snapshot, readLegacySnapshot().snapshot).ok; }
+        catch { return false; }
+      }
+    });
     $('migration-result').textContent = result.status === 'verified'
       ? 'ĐÃ ĐỐI CHIẾU: Dữ liệu và SHA-256 ảnh khớp với backup và nguồn. localStorage chưa bị thay đổi.'
       : 'KẾT QUẢ: ' + result.status + '. ' + (result.migration?.reason || result.recovery || 'Cần rà soát thủ công.');
