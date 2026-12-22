@@ -399,3 +399,65 @@ test('D1.23 an interrupted IndexedDB replacement transaction rolls back and rema
   expect(recovered.snapshot.folders).toEqual(['D1.23 baseline']);
   await secondPage.close();
 });
+
+
+test('D1.24 a synthetic quota failure preserves the previous snapshot across reload and another tab', async ({ page, context }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const first = await page.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    const baseline = {
+      records: [{ id: 'd124-baseline-record', notes: 'must survive quota failure', thumb: 'data:image/jpeg;base64,REExMjQ=' }],
+      households: [{ household_id: 'd124-baseline-house', risk_review: { status: 'reviewed' } }],
+      folders: ['D1.24 baseline']
+    };
+    await adapter.writeSnapshot(baseline);
+
+    const originalAdd = IDBObjectStore.prototype.add;
+    let injected = false;
+    IDBObjectStore.prototype.add = function(value, ...args) {
+      if (!injected && value && value.id === 'd124-quota-fail-record') {
+        injected = true;
+        throw new DOMException('Synthetic quota exhaustion', 'QuotaExceededError');
+      }
+      return originalAdd.call(this, value, ...args);
+    };
+
+    let errorName = '';
+    try {
+      await adapter.writeSnapshot({
+        records: [{ id: 'd124-partial-record' }, { id: 'd124-quota-fail-record' }],
+        households: [{ household_id: 'd124-new-house' }],
+        folders: ['D1.24 replacement']
+      });
+    } catch (error) {
+      errorName = error.name;
+    } finally {
+      IDBObjectStore.prototype.add = originalAdd;
+    }
+    return { injected, errorName };
+  });
+
+  expect(first.injected).toBe(true);
+  expect(first.errorName).toBe('QuotaExceededError');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const secondTab = await context.newPage();
+  await secondTab.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const recovered = await secondTab.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    return createIndexedDbSnapshotAdapter().readSnapshot();
+  });
+
+  expect(recovered.records).toEqual([{
+    id: 'd124-baseline-record',
+    notes: 'must survive quota failure',
+    thumb: 'data:image/jpeg;base64,REExMjQ='
+  }]);
+  expect(recovered.households).toEqual([{
+    household_id: 'd124-baseline-house',
+    risk_review: { status: 'reviewed' }
+  }]);
+  expect(recovered.folders).toEqual(['D1.24 baseline']);
+  await secondTab.close();
+});
