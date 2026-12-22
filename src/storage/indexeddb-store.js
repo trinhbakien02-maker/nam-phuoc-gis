@@ -178,7 +178,25 @@ export async function migrateLegacySnapshot(input) {
       await writeDone.catch(() => {});
       throw error;
     }
-    await writeDone;
+    try {
+      await writeDone;
+    } catch (error) {
+      // Another tab may have completed a competing copy-only migration after
+      // our initial empty-target check. Re-read the marker before deciding
+      // whether this is an idempotent retry or a genuine source conflict.
+      const recovery = db.transaction(['meta'], 'readonly');
+      const recoveryDone = transactionDone(recovery);
+      const markerAfterFailure = await requestResult(
+        recovery.objectStore('meta').get('legacy-localstorage-migration')
+      );
+      await recoveryDone;
+      if (markerAfterFailure) {
+        return markerAfterFailure.fingerprint === sourceFingerprint
+          ? { status: 'already_migrated', fingerprint: sourceFingerprint }
+          : { status: 'conflict', reason: 'Một nguồn dữ liệu khác đã được chuyển đổi đồng thời.' };
+      }
+      throw error;
+    }
     return { status: 'copied', fingerprint: sourceFingerprint };
   } finally {
     db.close();
