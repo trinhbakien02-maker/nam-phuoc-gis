@@ -79,3 +79,36 @@ test('IndexedDB snapshot survives a page reload with GPS, assessment and thumbna
   expect(after.households[0].priority_assessment.scores.C1).toBe(12);
   expect(after.folders).toEqual(['Khảo sát thiết kế']);
 });
+
+
+test('IndexedDB snapshot is visible across two same-origin tabs', async ({ page, context }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const secondTab = await context.newPage();
+  await secondTab.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+
+  const write = await page.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    return createIndexedDbSnapshotAdapter().writeSnapshot({
+      records: [{
+        id: 'shared-tab-record',
+        selectedGps: { lat: 15.91, lon: 108.24 },
+        thumb: 'data:image/jpeg;base64,VEFC'
+      }],
+      households: [{ household_id: 'shared-tab-household', survey_status: 'synthetic' }],
+      folders: ['Kiểm tra nhiều tab']
+    });
+  });
+  expect(write.status).toBe('saved_verified');
+
+  const read = await secondTab.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    return createIndexedDbSnapshotAdapter().readSnapshot();
+  });
+  expect(read.records).toHaveLength(1);
+  expect(read.records[0].id).toBe('shared-tab-record');
+  expect(read.records[0].selectedGps).toEqual({ lat: 15.91, lon: 108.24 });
+  expect(read.records[0].thumb).toBe('data:image/jpeg;base64,VEFC');
+  expect(read.households[0].household_id).toBe('shared-tab-household');
+  expect(read.folders).toEqual(['Kiểm tra nhiều tab']);
+  await secondTab.close();
+});
