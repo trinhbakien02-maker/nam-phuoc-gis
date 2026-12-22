@@ -44,7 +44,10 @@ export async function inspectLocalWriteIntegrity() {
     let missingOutboxCount = 0;
     let revisionMismatchCount = 0;
     for (const revision of revisions) {
-      const [, entityType, entityId] = revision.key.split(':');
+      const identity = revision.key.slice('local-revision:'.length);
+      const separator = identity.indexOf(':');
+      const entityType = separator < 0 ? '' : identity.slice(0, separator);
+      const entityId = separator < 0 ? '' : identity.slice(separator + 1);
       const exists = entityType === 'record'
         ? recordIds.has(entityId)
         : entityType === 'household' ? householdIds.has(entityId) : false;
