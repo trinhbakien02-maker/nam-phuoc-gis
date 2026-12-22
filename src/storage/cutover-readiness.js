@@ -1,5 +1,6 @@
 import { openDatabase, getSnapshot, compareSnapshots, createMediaIntegrityReport } from './indexeddb-store.js';
 import { readLegacySnapshot } from './migration-preview.js';
+import { getMediaAsset } from './media-assets.js';
 
 /**
  * Read-only cutover preflight. It never writes, repairs, migrates or deletes data.
@@ -117,6 +118,23 @@ export async function inspectCutoverReadiness(options = {}) {
     const mediaSnapshot = await createMediaIntegrityReport(target);
     report.media_integrity = mediaSnapshot;
     if (!mediaSnapshot.supported || !mediaSnapshot.ok) report.blockers.push('Không thể xác minh toàn bộ thumbnail legacy bằng SHA-256.');
+    const blobIntegrity = [];
+    for (const asset of assets) {
+      const checked = await getMediaAsset(asset.media_id);
+      blobIntegrity.push({
+        media_id: asset.media_id,
+        record_id: asset.record_id,
+        ok: !!checked?.integrity?.ok,
+        expected_sha256: checked?.integrity?.expected_sha256 || null,
+        actual_sha256: checked?.integrity?.actual_sha256 || null
+      });
+    }
+    report.media_assets_integrity = {
+      checked: blobIntegrity.length,
+      ok: blobIntegrity.every(item => item.ok),
+      invalid: blobIntegrity.filter(item => !item.ok)
+    };
+    if (!report.media_assets_integrity.ok) report.blockers.push('Có Blob media asset không vượt qua kiểm tra SHA-256/metadata.');
 
     const statuses = outbox.reduce((summary, change) => {
       summary[change.status] = (summary[change.status] || 0) + 1; return summary;
