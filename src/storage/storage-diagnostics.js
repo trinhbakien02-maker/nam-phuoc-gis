@@ -222,3 +222,91 @@ export function inspectLegacyLocalStorageInventory(options = {}) {
   report.valid = report.errors.length === 0;
   return report;
 }
+
+
+/**
+ * Build a privacy-safe operator report from existing read-only diagnostics.
+ * The report contains issue codes and aggregate counts only; it deliberately
+ * excludes raw storage values, record/household identifiers and error messages.
+ */
+export async function createOperatorRecoveryReport(options = {}) {
+  const readiness = await inspectStorageReadiness(options);
+  const legacy = inspectLegacyLocalStorageInventory(options);
+  const issues = [];
+  const recommendations = [];
+
+  if (!readiness.local_storage.readable) {
+    issues.push({ code: 'LOCAL_STORAGE_UNREADABLE', severity: 'blocked' });
+    recommendations.push('Không tiếp tục nhập liệu trên thiết bị này; kiểm tra quyền truy cập và trạng thái trình duyệt.');
+  }
+  if (!legacy.valid) {
+    issues.push({ code: 'LEGACY_SNAPSHOT_INVALID', severity: 'blocked' });
+    recommendations.push('Giữ nguyên dữ liệu nguồn; tạo bản sao lưu khả dụng nếu có thể và yêu cầu kỹ thuật viên kiểm tra trước mọi thao tác phục hồi.');
+  }
+  if (!readiness.indexed_db.openable) {
+    issues.push({ code: 'INDEXEDDB_UNAVAILABLE', severity: 'blocked' });
+    recommendations.push('Kiểm tra hỗ trợ IndexedDB, chế độ riêng tư và quyền lưu trữ của trình duyệt.');
+  }
+  if (readiness.quota.warning === 'critical') {
+    issues.push({ code: 'ORIGIN_QUOTA_CRITICAL', severity: 'blocked' });
+    recommendations.push('Dừng tạo thêm ảnh/dữ liệu lớn; xuất và xác minh backup trước khi cân nhắc giải phóng dung lượng thủ công.');
+  } else if (readiness.quota.warning === 'high') {
+    issues.push({ code: 'ORIGIN_QUOTA_HIGH', severity: 'review' });
+    recommendations.push('Theo dõi dung lượng và thực hiện backup đã xác minh trước đợt khảo sát tiếp theo.');
+  } else if (readiness.quota.warning === 'unknown') {
+    issues.push({ code: 'ORIGIN_QUOTA_UNKNOWN', severity: 'review' });
+    recommendations.push('Quota không đo được; không suy luận rằng thiết bị còn đủ dung lượng. Kiểm tra backup và khả năng phục hồi.');
+  }
+  if (!readiness.capabilities.secureContext || !readiness.capabilities.webCryptoSha256) {
+    issues.push({ code: 'SECURITY_API_LIMITATION', severity: 'review' });
+    recommendations.push('Mở ứng dụng trong secure context được hỗ trợ để sử dụng đầy đủ các API bảo mật.');
+  }
+  if (legacy.totals.records_with_thumbnail > 0) {
+    issues.push({ code: 'EMBEDDED_THUMBNAILS_IN_LEGACY_STORE', severity: 'review' });
+    recommendations.push('Lưu ý thumbnail đang nằm trong dữ liệu LocalStorage; không di chuyển hoặc xóa nguồn trước khi backup được xác minh.');
+  }
+  if (legacy.totals.estimated_bytes > 4 * 1024 * 1024) {
+    issues.push({ code: 'LEGACY_LOCAL_STORAGE_LARGE', severity: 'review' });
+  }
+
+  if (issues.length === 0) {
+    issues.push({ code: 'NO_DIAGNOSTIC_BLOCKERS', severity: 'info' });
+    recommendations.push('Tiếp tục theo quy trình vận hành; vẫn cần backup đã xác minh và thử phục hồi trước khảo sát.');
+  }
+
+  const severityRank = { blocked: 3, review: 2, info: 1 };
+  const highest = issues.reduce((current, issue) =>
+    severityRank[issue.severity] > severityRank[current] ? issue.severity : current, 'info');
+  const status = highest === 'blocked' ? 'blocked' : highest === 'review' ? 'review_required' : 'ready_for_operator_review';
+
+  return {
+    report_type: 'NAM_PHUOC_GIS_OPERATOR_RECOVERY',
+    report_version: '1.0',
+    generated_at: new Date().toISOString(),
+    read_only: true,
+    privacy: {
+      contains_record_ids: false,
+      contains_household_ids: false,
+      contains_names_or_notes: false,
+      contains_coordinates: false,
+      contains_image_payloads: false,
+      contains_raw_error_messages: false
+    },
+    status,
+    issue_count: issues.length,
+    issues,
+    inventory: {
+      legacy_records: legacy.totals.records,
+      legacy_households: legacy.totals.households,
+      legacy_folders: legacy.totals.folders,
+      records_with_thumbnail: legacy.totals.records_with_thumbnail,
+      legacy_estimated_bytes: legacy.totals.estimated_bytes,
+      indexeddb_openable: readiness.indexed_db.openable,
+      indexeddb_counts: readiness.indexed_db.counts,
+      quota_warning: readiness.quota.warning,
+      quota_usage_percent: readiness.quota.usage_percent
+    },
+    recommendations: [...new Set(recommendations)],
+    operator_notice: 'Báo cáo chỉ chẩn đoán. Không tự sửa, xóa, di chuyển, đồng bộ hoặc khôi phục dữ liệu.'
+  };
+}
