@@ -39,6 +39,15 @@ function validateSnapshot(snapshot) {
   if (snapshot.folders.some(folder => typeof folder !== 'string' || !folder.trim())) {
     throw new TypeError('Tên folder không hợp lệ.');
   }
+  const assertUnique = (values, key, label) => {
+    const ids = values.map(value => value[key]);
+    if (new Set(ids).size !== ids.length) throw new TypeError(label + ' bị trùng khóa.');
+  };
+  assertUnique(snapshot.records, 'id', 'ID bản ghi');
+  assertUnique(snapshot.households, 'household_id', 'ID hồ sơ hộ');
+  if (new Set(snapshot.folders.map(folder => folder.trim().toLocaleLowerCase())).size !== snapshot.folders.length) {
+    throw new TypeError('Danh sách folder có tên trùng nhau sau chuẩn hóa.');
+  }
   return {
     records: snapshot.records,
     households: snapshot.households,
