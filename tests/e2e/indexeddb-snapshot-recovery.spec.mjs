@@ -307,3 +307,84 @@ test('portable restore transaction abort leaves no partially restored records or
   expect(result.after.folders).toHaveLength(0);
   expect(result.marker).toBeNull();
 });
+
+
+test('IndexedDB snapshot remains consistent through three write-backup-restore cycles', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const store = await import('/src/storage/indexeddb-store.js');
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    const cycles = [];
+
+    for (let cycle = 1; cycle <= 3; cycle += 1) {
+      const snapshot = {
+        records: [{
+          id: 'cycle-record-' + cycle,
+          exif: { lat: 15.8 + cycle / 100, lon: 108.2 + cycle / 100 },
+          selectedGps: { lat: 15.81 + cycle / 100, lon: 108.21 + cycle / 100 },
+          thumb: 'data:image/png;base64,' + ['QUJD', 'REVG', 'R0hJ'][cycle - 1],
+          surveyData: { flood_depth_cm: cycle * 10, cycle }
+        }],
+        households: [{
+          household_id: 'cycle-house-' + cycle,
+          risk_review: { review_status: 'reviewed', cycle },
+          priority_assessment: { status: 'draft', scores: { C1: cycle * 5 } }
+        }],
+        folders: ['Cycle ' + cycle]
+      };
+
+      const saved = await adapter.writeSnapshot(snapshot);
+      if (saved.status !== 'saved_verified') throw new Error('Cycle ' + cycle + ' write verification failed.');
+      const exported = await adapter.readSnapshot();
+      const envelope = {
+        project: 'NAM PHUOC 2027',
+        schema: 'PHOTO-TO-GIS-1.5',
+        ...exported
+      };
+      envelope.snapshot_manifest = await store.createSnapshotIntegrityManifest(envelope);
+      envelope.media_manifest = await store.createMediaIntegrityReport(envelope);
+
+      const db = await store.openDatabase();
+      db.close();
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('nam-phuoc-2027-gis');
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error('Cycle ' + cycle + ' database deletion was blocked.'));
+      });
+
+      const restored = await store.restoreBackupToEmptyDatabase(envelope);
+      if (restored.status !== 'restored_verified') {
+        throw new Error('Cycle ' + cycle + ' restore verification failed: ' + restored.status);
+      }
+      const after = await adapter.readSnapshot();
+      cycles.push({
+        cycle,
+        record_id: after.records[0]?.id,
+        selectedGps: after.records[0]?.selectedGps,
+        thumbnail: after.records[0]?.thumb,
+        flood_depth_cm: after.records[0]?.surveyData?.flood_depth_cm,
+        household_id: after.households[0]?.household_id,
+        risk_review: after.households[0]?.risk_review?.review_status,
+        priority_score: after.households[0]?.priority_assessment?.scores?.C1,
+        folder: after.folders[0]
+      });
+    }
+    return cycles;
+  });
+
+  expect(result).toHaveLength(3);
+  for (let index = 0; index < result.length; index += 1) {
+    const cycle = index + 1;
+    expect(result[index].cycle).toBe(cycle);
+    expect(result[index].record_id).toBe('cycle-record-' + cycle);
+    expect(result[index].selectedGps).toEqual({ lat: 15.81 + cycle / 100, lon: 108.21 + cycle / 100 });
+    expect(result[index].thumbnail).toBe('data:image/png;base64,' + ['QUJD', 'REVG', 'R0hJ'][index]);
+    expect(result[index].flood_depth_cm).toBe(cycle * 10);
+    expect(result[index].household_id).toBe('cycle-house-' + cycle);
+    expect(result[index].risk_review).toBe('reviewed');
+    expect(result[index].priority_score).toBe(cycle * 5);
+    expect(result[index].folder).toBe('Cycle ' + cycle);
+  }
+});
