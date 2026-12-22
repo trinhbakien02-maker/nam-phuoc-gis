@@ -5,7 +5,7 @@
 ## Coverage
 - Seed an existing IndexedDB snapshot, then attempt a replacement containing a function value that cannot be structured-cloned.
 - Assert the failed IndexedDB transaction leaves the original records, households, folders and thumbnail unchanged.
-- Write a synthetic GIS snapshot, reload the page, reopen IndexedDB and verify GPS, thumbnail, survey, risk-review, priority-assessment and folder values remain intact.
+- Write a synthetic GIS snapshot, reload the page, reopen IndexedDB and verify GPS, thumbnail, survey, risk-review, priority-assessment and folder values remain intact.\n- Open two same-origin tabs, write in one tab and verify the second tab reads the same IndexedDB snapshot.
 
 ## Limits
 - A page reload verifies persistence across reloads in the same browser context/profile. It is not a full browser-process restart test or cross-device test.
