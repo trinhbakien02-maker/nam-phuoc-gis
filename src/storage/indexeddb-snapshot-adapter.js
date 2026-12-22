@@ -56,12 +56,21 @@ export function createIndexedDbSnapshotAdapter() {
         const records = tx.objectStore('records');
         const households = tx.objectStore('households');
         const folders = tx.objectStore('folders');
-        records.clear();
-        households.clear();
-        folders.clear();
-        snapshot.records.forEach(record => records.add(record));
-        snapshot.households.forEach(household => households.add(household));
-        snapshot.folders.forEach(name => folders.add({ name }));
+        try {
+          records.clear();
+          households.clear();
+          folders.clear();
+          snapshot.records.forEach(record => records.add(record));
+          snapshot.households.forEach(household => households.add(household));
+          snapshot.folders.forEach(name => folders.add({ name }));
+        } catch (error) {
+          // A synchronous request error (for example DataCloneError) does not
+          // guarantee that the transaction is aborted. Abort explicitly so
+          // queued clears/adds roll back as one atomic snapshot replacement.
+          try { tx.abort(); } catch {}
+          await done.catch(() => {});
+          throw error;
+        }
         await done;
       } finally {
         db.close();
