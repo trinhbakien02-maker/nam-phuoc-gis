@@ -61,7 +61,7 @@ export function inspectSnapshotAcceptance(snapshot) {
         message: 'Trường thumbnail không có định dạng data:image; cần kiểm tra thủ công.'
       });
     } else if (typeof record.thumb === 'string' && record.thumb.startsWith('data:image/') &&
-        !/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/]*={0,2}$/.test(record.thumb)) {
+        !/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/]+={0,2}$/.test(record.thumb)) {
       report.review_items.push({
         code: 'thumbnail_payload_review', record_id: record.id,
         message: 'Thumbnail có thể thiếu hoặc sai payload; cần xác minh ảnh.'
