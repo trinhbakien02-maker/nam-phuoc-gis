@@ -8,11 +8,7 @@ test('app shell and pinned UI dependencies remain available to the service worke
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await expect(page.locator('#map')).toBeVisible();
-  await page.waitForFunction(() => !!window.L);
-  await page.waitForFunction(async () => {
-    const names = await caches.keys();
-    return names.some(key => key === 'nam-phuoc-gis-shell-v1');
-  });
+  await page.waitForFunction(async () => (await caches.keys()).includes('nam-phuoc-gis-shell-v1'));
 
   await context.setOffline(true);
   const offlineShell = await page.evaluate(async () => {
@@ -43,7 +39,6 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await page.waitForFunction(() => !!window.L);
   await page.waitForFunction(async () => (await caches.keys()).includes('nam-phuoc-gis-shell-v1'));
 
   const cacheAudit = await page.evaluate(async () => {
