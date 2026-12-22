@@ -6,12 +6,12 @@ test('app shell and pinned UI dependencies remain available after offline reload
   await page.waitForFunction(() => 'serviceWorker' in navigator);
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active);
   // First reload gives the active worker control and caches CDN scripts/styles.
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#map')).toBeVisible();
   await page.waitForFunction(() => !!window.L);
   await page.waitForFunction(async () => (await caches.keys()).some(key => key.includes('runtime-v1')));
   await context.setOffline(true);
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: /NAM PHƯỚC 2027 · GIS FIELD LAB/i })).toBeVisible();
   await expect(page.locator('#operationsDashboard')).toBeVisible();
   await expect(page.locator('#surveyGroup')).toBeVisible();
@@ -28,7 +28,7 @@ test('D1.35 keeps remote basemap and GIS data outside the offline app-shell cach
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => 'serviceWorker' in navigator);
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active);
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!window.L);
   await page.waitForFunction(async () => (await caches.keys()).some(key => key.includes('runtime-v1')));
 
