@@ -56,7 +56,7 @@ test('legacy adapter refuses malformed source and invalid snapshots without chan
   const result = await page.evaluate(async () => {
     const { createLegacyLocalStorageAdapter, LEGACY_STORAGE_KEYS } =
       await import('/src/storage/legacy-localstorage-adapter.js');
-    const values = new Map([[LEGACY_STORAGE_KEYS.records, '{broken']);
+    const values = new Map([[LEGACY_STORAGE_KEYS.records, '{broken']]);
     const storage = {
       getItem: key => values.has(key) ? values.get(key) : null,
       setItem: (key, value) => values.set(key, String(value)),
