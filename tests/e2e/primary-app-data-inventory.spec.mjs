@@ -20,7 +20,8 @@ test('D1.41 documents the primary app storage boundary without reading browser d
   expect(app).toContain("localStorage.setItem(KEY,JSON.stringify(records))");
   expect(app).toContain("localStorage.setItem(KEY+'_households',JSON.stringify(households))");
   expect(app).toContain("localStorage.setItem(KEY+'_folders',JSON.stringify(folders))");
-  expect(app).toContain("thumb:await makeThumb(raw)");
+  expect(app).toContain("pending.push({name:f.name,exif:g,thumb:t})");
+  expect(app).toContain("thumb:p.thumb");
   expect(app).toContain("records,households,folders");
   expect(adapter).toContain("records: 'np27_gis_v12'");
   expect(adapter).toContain("households: 'np27_gis_v12_households'");
