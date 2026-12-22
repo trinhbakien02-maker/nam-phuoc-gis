@@ -7,7 +7,7 @@
 - Reads and writes the existing `records`, `households`, and `folders` stores.
 - Keeps thumbnail data URLs embedded in each record unchanged; nested GPS, survey, risk-review, priority-assessment and coordinate-review fields are preserved through IndexedDB structured cloning.
 - Performs the three-store replacement in one IndexedDB read-write transaction. Validation happens before opening the write transaction; failed validation leaves existing data unchanged.
-- Reads back and compares the written snapshot before reporting `saved_verified`.
+- Reads back and compares entity identities and canonical content before reporting `saved_verified`; it does not depend on IndexedDB `getAll()` ordering.
 
 ## Explicit boundaries
 - Does not touch `meta`, `outbox`, or `media_assets`.
