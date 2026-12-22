@@ -1,3 +1,4 @@
+import { assertStorageCapacity, isQuotaExceededError, StorageCapacityError } from './storage-capacity-guard.js';
 import { openDatabase } from './indexeddb-store.js';
 
 function requestResult(request) {
@@ -39,6 +40,9 @@ function validateBlob(blob) {
 export async function storeMediaAsset({ record_id, blob, data_url, media_id, source = 'field_capture' }) {
   if (typeof record_id !== 'string' || !record_id.trim()) throw new TypeError('record_id is required.');
   const image = validateBlob(blob || await parseDataUrl(data_url));
+  // Estimate before hashing/writing; this is advisory and does not replace
+  // handling a real QuotaExceededError from IndexedDB below.
+  const capacity = await assertStorageCapacity({ additionalBytes: image.size });
   const digest = await sha256(image);
   const asset = {
     media_id: media_id || globalThis.crypto.randomUUID(),
@@ -57,11 +61,22 @@ export async function storeMediaAsset({ record_id, blob, data_url, media_id, sou
     const tx = db.transaction(['media_assets'], 'readwrite');
     const done = transactionDone(tx);
     tx.objectStore('media_assets').add(asset);
-    await done;
+    try {
+      await done;
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        throw new StorageCapacityError(
+          'Trình duyệt đã từ chối ghi ảnh vì hết quota. Ảnh nguồn chưa bị xóa hoặc thay đổi.',
+          { actual_quota_error: true, name: error.name, message: error.message }
+        );
+      }
+      throw error;
+    }
     return {
       media_id: asset.media_id, record_id, mime_type: asset.mime_type,
       byte_size: asset.byte_size, sha256: digest,
-      verification_status: asset.verification_status
+      verification_status: asset.verification_status,
+      capacity
     };
   } finally { db.close(); }
 }
