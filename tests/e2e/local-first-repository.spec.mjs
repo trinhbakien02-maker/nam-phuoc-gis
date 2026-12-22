@@ -62,3 +62,51 @@ test('local-first repository rejects unsupported entity types and missing idempo
   });
   expect(result).toEqual([true, true]);
 });
+
+
+test('local-first repository rejects create over an existing entity and update of a missing entity', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const repo = await import('/src/storage/local-first-repository.js');
+    const outbox = await import('/src/storage/offline-outbox.js');
+    const first = await repo.saveLocalEntity({
+      entity_type: 'record', operation: 'create', idempotency_key: 'existence-create-1',
+      entity: { id: 'existence-record', notes: 'original' }
+    });
+    const duplicateCreate = await repo.saveLocalEntity({
+      entity_type: 'record', operation: 'create', idempotency_key: 'existence-create-2',
+      entity: { id: 'existence-record', notes: 'must not replace original' }
+    });
+    const missingUpdate = await repo.saveLocalEntity({
+      entity_type: 'household', operation: 'update', idempotency_key: 'existence-update-1',
+      entity: { household_id: 'missing-household', household_code: 'NP-MISSING' }
+    });
+    return {
+      first, duplicateCreate, missingUpdate,
+      record: await repo.readLocalEntity('record', 'existence-record'),
+      missing: await repo.readLocalEntity('household', 'missing-household'),
+      changes: await outbox.listOfflineChanges()
+    };
+  });
+  expect(result.first.status).toBe('created');
+  expect(result.duplicateCreate.status).toBe('already_exists');
+  expect(result.missingUpdate.status).toBe('not_found');
+  expect(result.record.entity.notes).toBe('original');
+  expect(result.missing).toBeNull();
+  expect(result.changes).toHaveLength(1);
+});
+
+test('local-first repository rejects entities explicitly scoped to another project', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const repo = await import('/src/storage/local-first-repository.js');
+    try {
+      await repo.saveLocalEntity({
+        entity_type: 'record', operation: 'create', idempotency_key: 'wrong-project-record',
+        entity: { id: 'wrong-project-record', project_id: 'OTHER PROJECT' }
+      });
+      return false;
+    } catch { return true; }
+  });
+  expect(result).toBe(true);
+});
