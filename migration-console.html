@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAM PHƯỚC 2027 · Migration Console</title>
+<style>
+:root{color-scheme:light;--ink:#17231f;--muted:#66736d;--line:#dce4df;--paper:#f5f7f5;--green:#176b4a;--amber:#9a5a08;--red:#a12c2c}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12px;letter-spacing:.14em;font-weight:700;color:var(--green)}h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:8px 0 10px}.lead{color:var(--muted);max-width:720px}.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:18px}.panel h2{font-size:18px;margin:0 0 14px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.metric{border:1px solid var(--line);border-radius:12px;padding:14px}.metric strong{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.metric span{font-size:12px;color:var(--muted)}.status{display:inline-flex;align-items:center;border-radius:99px;padding:5px 10px;font-size:12px;font-weight:700;background:#edf3ef;color:var(--green)}.status.warn{background:#fff3df;color:var(--amber)}.status.error{background:#ffeded;color:var(--red)}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}button{border:0;border-radius:10px;padding:11px 16px;font:inherit;font-weight:650;cursor:pointer;background:var(--green);color:white}button.secondary{background:white;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}.note{font-size:13px;color:var(--muted)}.warning{border-left:3px solid #d59b37;background:#fff8ea;padding:12px 14px;border-radius:0 10px 10px 0;margin-top:14px}.danger{border-left-color:var(--red);background:#fff1f1}.details{display:grid;grid-template-columns:1fr 1fr;gap:12px}.details div{padding:10px 0;border-bottom:1px solid var(--line)}.details dt{font-size:12px;color:var(--muted)}.details dd{margin:2px 0 0;font-weight:650}.mono{font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px;overflow-wrap:anywhere}#message{min-height:24px;margin-top:12px;color:var(--muted)}footer{margin-top:24px;color:var(--muted);font-size:12px}@media(max-width:640px){main{padding:24px 14px 40px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.details{grid-template-columns:1fr}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">NAM PHƯỚC 2027 · DATA OPERATIONS</div>
+<h1>Migration Console</h1>
+<p class="lead">Công cụ kiểm tra, xác nhận file backup và chuyển bản sao sang IndexedDB theo transaction. Dữ liệu localStorage gốc luôn được giữ nguyên.</p>
+<section class="panel" aria-labelledby="source-title">
+<h2 id="source-title">01 / Dữ liệu nguồn trên thiết bị</h2>
+<div id="status" class="status">Chưa kiểm tra</div>
+<div class="grid" style="margin-top:14px">
+<div class="metric"><strong id="records">—</strong><span>Bản ghi khảo sát</span></div>
+<div class="metric"><strong id="households">—</strong><span>Hồ sơ hộ dân</span></div>
+<div class="metric"><strong id="folders">—</strong><span>Thư mục ảnh</span></div>
+<div class="metric"><strong id="gps">—</strong><span>Bản ghi có GPS</span></div>
+<div class="metric"><strong id="images">—</strong><span>Bản ghi có thumbnail</span></div>
+<div class="metric"><strong id="image-size">—</strong><span>Dung lượng ảnh ước tính</span></div>
+</div>
+<dl class="details" style="margin-top:14px">
+<div><dt>Dung lượng localStorage đã dùng cho 3 khóa</dt><dd id="source-size">—</dd></div>
+<div><dt>Quota trình duyệt (ước tính)</dt><dd id="quota">—</dd></div>
+<div><dt>Kiểm tra ID bản ghi trùng</dt><dd id="duplicate-records">—</dd></div>
+<div><dt>Kiểm tra ID hộ dân trùng</dt><dd id="duplicate-households">—</dd></div>
+<div><dt>Kiểm tra folder trùng</dt><dd id="duplicate-folders">—</dd></div>
+<div><dt>Kiểm tra cấu trúc dữ liệu</dt><dd id="invalid">—</dd></div>
+</dl>
+<div id="warnings"></div>
+<div class="actions">
+<button id="refresh">Kiểm tra lại dữ liệu</button>
+<button id="backup" class="secondary" disabled>Tải bản sao lưu JSON</button>
+</div>
+<div id="message" role="status" aria-live="polite"></div>
+</section>
+<section class="panel">
+<h2>02 / Quy tắc an toàn</h2>
+<ul>
+<li>Dữ liệu chỉ được đọc từ localStorage trên chính origin của ứng dụng và thiết bị đang mở.</li>
+<li>File backup chứa đầy đủ hồ sơ, ghi chú, tọa độ và thumbnail; cần lưu ở nơi được phân quyền.</li>
+<li>Không tải file backup lên GitHub hoặc gửi qua kênh không được bảo vệ.</li>
+<li>Chuyển đổi chỉ chạy sau khi chọn lại file backup khớp hoàn toàn và xác nhận thủ công; localStorage không bị xóa.</li>
+</ul>
+<div class="warning">Nếu có dữ liệu sai cấu trúc hoặc ID trùng, hãy xử lý và sao lưu thủ công trước. Không tiếp tục chuyển đổi dựa trên báo cáo chưa đạt.</div>
+</section>
+<section class="panel">
+<h2>03 / Xác nhận backup và chuyển đổi có kiểm soát</h2>
+<p class="note">Chọn lại file JSON đã tải xuống. Console sẽ so sánh toàn bộ dữ liệu trong file với snapshot hiện tại trên thiết bị trước khi mở quyền chuyển đổi.</p>
+<input id="backup-file" type="file" accept="application/json,.json">
+<p id="backup-check" class="note" role="status" aria-live="polite">Chưa chọn file backup.</p>
+<label style="display:block;margin-top:14px"><input id="operator-confirm" type="checkbox" disabled> Tôi đã tải và kiểm tra file backup JSON, xác nhận đây là dữ liệu của dự án và đồng ý sao chép sang IndexedDB.</label>
+<div class="actions"><button id="migrate" disabled>Sao chép sang IndexedDB và đối chiếu</button></div>
+<div id="migration-result" class="note" role="status" aria-live="polite"></div>\n<pre id="acceptance-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none" aria-label="Báo cáo nghiệm thu migration"></pre>
+<div class="warning danger">Không có rollback tự động. Nếu đối chiếu lỗi, giữ nguyên cả localStorage và IndexedDB để kiểm tra thủ công. Không xóa dữ liệu nguồn.</div>
+</section>
+<section class="panel">
+<h2>04 / Storage Diagnostics · Kiểm tra thiết bị</h2>
+<p class="note">Kiểm tra chỉ đọc: khả năng lưu trữ, dung lượng origin, IndexedDB, localStorage và khả năng xác minh file backup. Không ghi, xóa, chuyển đổi hay tải dữ liệu lên máy chủ.</p>
+<div class="actions"><button id="run-diagnostics">Kiểm tra thiết bị</button></div>
+<p id="diagnostics-status" class="note" role="status" aria-live="polite">Chưa chạy kiểm tra.</p>
+<div class="grid" id="diagnostics-metrics" aria-live="polite"></div>
+<pre id="diagnostics-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+<label for="diagnostics-backup">Kiểm tra file backup độc lập (không phục hồi)</label>
+<input id="diagnostics-backup" type="file" accept="application/json,.json">
+<p id="diagnostics-backup-status" class="note" role="status" aria-live="polite">Chưa chọn file backup.</p>
+<pre id="diagnostics-backup-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+</section>
+<section class="panel">
+<h2>05 / Field Device Readiness · Thiết bị khảo sát</h2>
+<p class="note">Kiểm tra thụ động không bật camera hoặc yêu cầu vị trí. Hai phép thử camera/GPS chỉ chạy khi người vận hành bấm nút tương ứng. Tọa độ thử nghiệm chỉ dùng để xác nhận quyền và độ chính xác, không được ghi vào hồ sơ hộ dân.</p>
+<div class="actions">
+<button id="field-inspect">Kiểm tra API thiết bị</button>
+<button id="field-camera" class="secondary">Thử quyền camera</button>
+<button id="field-gps" class="secondary">Thử GPS hiện tại</button>
+</div>
+<p id="field-status" class="note" role="status" aria-live="polite">Chưa kiểm tra thiết bị.</p>
+<pre id="field-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+<div class="details">
+<div><label for="field-photos">Ảnh mỗi ngày</label><input id="field-photos" type="number" min="0" value="60"></div>
+<div><label for="field-photo-mb">Dung lượng trung bình mỗi ảnh (MB)</label><input id="field-photo-mb" type="number" min="0" step="0.1" value="3"></div>
+<div><label for="field-days">Số ngày khảo sát</label><input id="field-days" type="number" min="0" value="5"></div>
+<div><label for="field-reserve">Dự phòng (%)</label><input id="field-reserve" type="number" min="0" max="99" value="30"></div>
+</div>
+<div class="actions"><button id="field-estimate" class="secondary">Ước tính dung lượng ảnh</button></div>
+<p id="field-estimate-status" class="note" role="status" aria-live="polite">Chưa tính dung lượng.</p>
+</section>
+<section class="panel">
+<h2>06 / Offline Outbox · Hàng đợi cục bộ</h2>
+<p class="note">Hiển thị các thay đổi đang chờ xử lý trên thiết bị này. Không có kết nối máy chủ, không tự đồng bộ và không xóa dữ liệu. Trạng thái chỉ phản ánh IndexedDB của trình duyệt hiện tại.</p>
+<div class="actions"><button id="outbox-refresh" class="secondary">Đọc hàng đợi</button></div>
+<div class="grid" id="outbox-metrics"></div>
+<p id="outbox-status" class="note" role="status" aria-live="polite">Chưa đọc hàng đợi.</p>
+<div id="outbox-list" class="details"></div>
+</section>
+<section class="panel">
+<h2>07 / Conflict Review · Đối soát đồng bộ</h2>
+<p class="note">Hiển thị xung đột phiên bản đã được ghi nhận. Chỉ người vận hành mới được chọn giữ bản cục bộ, nhận bản máy chủ hoặc nhập bản hợp nhất. Không tự động ghi đè hay tự hợp nhất trường dữ liệu.</p>
+<div class="actions"><button id="conflict-refresh" class="secondary">Đọc xung đột chưa xử lý</button></div>
+<p id="conflict-status" class="note" role="status" aria-live="polite">Chưa đọc danh sách xung đột.</p>
+<div id="conflict-list" class="details"></div>
+</section>
+<section class="panel">
+<h2>08 / Media Assets · Kho ảnh Blob</h2>
+<p class="note">Kho ảnh thử nghiệm trong IndexedDB V3. Chức năng chỉ đọc thống kê, metadata và xác minh SHA-256; chưa thay đổi ảnh thumbnail gốc trong LocalStorage hoặc hồ sơ khảo sát.</p>
+<div class="actions"><button id="media-refresh" class="secondary">Kiểm tra kho ảnh</button></div>
+<p id="media-status" class="note" role="status" aria-live="polite">Chưa kiểm tra kho ảnh.</p>
+<div class="grid" id="media-metrics"></div>
+<div class="actions">
+<button id="media-backup" class="secondary">Tạo file backup kho ảnh</button>
+<input id="media-backup-file" type="file" accept="application/json,.json">
+<button id="media-backup-inspect" class="secondary">Kiểm tra manifest file</button>
+</div>
+<p id="media-backup-status" class="note" role="status" aria-live="polite">Backup ảnh chưa được tạo hoặc kiểm tra.</p>
+<label style="display:block;margin-top:12px"><input id="media-restore-confirm" type="checkbox"> Tôi hiểu rằng phục hồi chỉ được phép khi kho media đích hoàn toàn trống.</label>
+<div class="actions"><button id="media-restore" class="secondary">Phục hồi file backup vào kho trống</button><button id="media-linkage" class="secondary">Đối chiếu liên kết hồ sơ – ảnh</button></div>
+<pre id="media-backup-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+<label for="media-record-id">Mã bản ghi để đối chiếu ảnh</label>
+<input id="media-record-id" type="text" placeholder="Nhập record ID">
+<div class="actions"><button id="media-verify" class="secondary">Xác minh ảnh theo record ID</button></div>
+<pre id="media-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+</section>
+<section class="panel">
+<h2>08 / Phục hồi độc lập từ file backup</h2>
+<p class="note">Dùng khi cần phục hồi trên thiết bị hoặc trình duyệt mới. Chức năng chỉ ghi vào IndexedDB trống; không cần localStorage nguồn và không ghi đè dữ liệu đích.</p>
+<input id="restore-file" type="file" accept="application/json,.json">
+<label style="display:block;margin-top:14px"><input id="restore-confirm" type="checkbox" disabled> Tôi đã chọn đúng file backup của dự án, hiểu rằng thao tác sẽ tạo dữ liệu trong IndexedDB trống và đồng ý phục hồi.</label>
+<div class="actions"><button id="restore-start" disabled>Phục hồi vào IndexedDB trống</button></div>
+<p id="restore-status" class="note" role="status" aria-live="polite">Chưa chọn file backup phục hồi.</p>
+<pre id="restore-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none" aria-label="Báo cáo phục hồi"></pre>
+<div class="warning danger">Không xóa cơ sở dữ liệu hiện có. Nếu IndexedDB có dữ liệu hoặc marker chuyển đổi/phục hồi, thao tác sẽ bị từ chối. File backup có thể chứa thông tin hộ dân và ảnh riêng tư; không gửi qua kênh công khai.</div>
+</section>
+<section class="panel" id="combined-restore-panel">
+<h2>09 / Combined Backup Restore · Phục hồi hồ sơ + ảnh</h2>
+<p class="note">Chọn đồng thời backup hồ sơ (JSON có snapshot_manifest và media_manifest) và backup kho ảnh Blob. Preflight chỉ đọc hai file, kiểm tra SHA-256 và liên kết record_id; chưa ghi dữ liệu.</p>
+<div class="details">
+<div><label for="combined-project-file">Backup hồ sơ dự án</label><input id="combined-project-file" type="file" accept="application/json,.json"></div>
+<div><label for="combined-media-file">Backup kho ảnh Blob</label><input id="combined-media-file" type="file" accept="application/json,.json"></div>
+</div>
+<div class="actions"><button id="combined-preflight" class="secondary" disabled>Kiểm tra cả hai backup</button></div>
+<p id="combined-status" class="note" role="status" aria-live="polite">Chưa chọn đủ hai file backup.</p>
+<pre id="combined-report" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+<label style="display:block;margin-top:14px"><input id="combined-confirm" type="checkbox" disabled> Tôi đã kiểm tra báo cáo, xác nhận đúng hai file của NAM PHƯỚC 2027 và đồng ý phục hồi vào IndexedDB hoàn toàn trống.</label>
+<div class="actions"><button id="combined-restore" disabled>Phục hồi kết hợp hồ sơ + ảnh</button></div>
+<div class="warning danger">Không ghi đè dữ liệu đích. Nếu IndexedDB có dữ liệu hoặc marker phục hồi/chuyển đổi, thao tác bị từ chối. Nếu xác minh sau ghi thất bại, dữ liệu được giữ nguyên để kiểm tra thủ công; không tự xóa hoặc rollback.</div>
+</section>
+<section class="panel">
+<h2>05 / Trạng thái đích IndexedDB</h2>
+<p class="note">Chưa kiểm tra cơ sở dữ liệu đích. Việc mở kiểm tra chỉ được thực hiện khi bấm nút bên dưới.</p>
+<div class="actions"><button id="check-target" class="secondary">Kiểm tra IndexedDB đích</button></div>
+<div id="target-status" class="note" role="status" aria-live="polite">Chưa mở IndexedDB.</div>
+</section>
+<footer>Migration Console · Sprint B.4 · Bản thử nghiệm trên nhánh phát triển. Không dùng làm công cụ chuyển đổi production cho đến khi quy trình phục hồi và kiểm thử thiết bị hoàn tất.</footer>
+<section class="panel">
+<h2>09 / Operator Recovery Report · Báo cáo vận hành</h2>
+<p class="note">Báo cáo tổng hợp chỉ đọc, không chứa mã hộ dân, ID bản ghi, tên, ghi chú, tọa độ hoặc nội dung ảnh. Xuất JSON để lưu trữ kỹ thuật hoặc TXT để đọc nhanh. Báo cáo không xác nhận backup và không tự phục hồi dữ liệu.</p>
+<div class="actions">
+<button id="operator-report-generate">Tạo báo cáo</button>
+<button id="operator-report-json" class="secondary" disabled>Xuất JSON an toàn</button>
+<button id="operator-report-text" class="secondary" disabled>Xuất tóm tắt TXT</button>
+</div>
+<p id="operator-report-status" class="note" role="status" aria-live="polite">Chưa tạo báo cáo.</p>
+<pre id="operator-report-preview" class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:12px;border-radius:10px;display:none"></pre>
+</section>
+</main>
+<script type="module">
+import { createMigrationPreview, createBackupEnvelope, readLegacySnapshot } from './src/storage/migration-preview.js';
+import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, createSnapshotIntegrityManifest, compareSnapshotIntegrityManifests, compareMediaManifests, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
+import { inspectStorageReadiness, inspectPortableBackup, createOperatorRecoveryReport, serializeOperatorRecoveryReport, formatOperatorRecoverySummary } from './src/storage/storage-diagnostics.js';
+import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
+import { listOfflineChanges, getOfflineQueueSummary } from './src/storage/offline-outbox.js';
+import { getMediaStorageSummary, listMediaAssets, verifyMediaAssets, createMediaBackupEnvelope, inspectMediaBackupEnvelope, restoreMediaBackupToEmptyStore, createMediaLinkageReport } from './src/storage/media-assets.js';
+import { listUnresolvedConflicts, resolveRemoteConflict } from './src/storage/conflict-resolution.js';
+import { inspectCombinedRestoreBundle, restoreCombinedBackupToEmptyDatabase } from './src/storage/combined-backup-restore.js';
+const $ = id => document.getElementById(id);
+let latestPreview = null;
+let verifiedBackup = null;
+const fmt = value => {
+  if (!Number.isFinite(value)) return 'Không khả dụng';
+  if (value < 1024) return value + ' B';
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+  return (value / 1024 / 1024).toFixed(2) + ' MB';
+};
+function invalidateBackup(message = 'Cần chọn lại file backup sau khi kiểm tra nguồn.') {
+  verifiedBackup = null;
+  $('backup-file').value = '';
+  $('operator-confirm').checked = false;
+  $('operator-confirm').disabled = true;
+  $('migrate').disabled = true;
+  $('backup-check').textContent = message;
+}
+function showError(error) {
+  invalidateBackup('Nguồn chưa sẵn sàng; không thể dùng backup đã chọn.');
+  $('status').className = 'status error';
+  $('status').textContent = 'Không thể kiểm tra';
+  $('message').textContent = error.message || String(error);
+  $('backup').disabled = true;
+  latestPreview = null;
+}
+async function refresh() {
+  invalidateBackup();
+  $('message').textContent = 'Đang đọc dữ liệu nguồn…';
+  $('backup').disabled = true;
+  try {
+    const preview = await createMigrationPreview();
+    latestPreview = preview;
+    const c = preview.counts, v = preview.validation;
+    $('records').textContent = c.records;
+    $('households').textContent = c.households;
+    $('folders').textContent = c.folders;
+    $('gps').textContent = c.recordsWithGps;
+    $('images').textContent = c.recordsWithThumbnail;
+    $('image-size').textContent = fmt(c.thumbnailBytesApprox);
+    $('source-size').textContent = fmt(preview.source.bytes);
+    $('quota').textContent = preview.storageEstimate?.quota ? fmt(preview.storageEstimate.quota) : 'Không khả dụng';
+    $('duplicate-records').textContent = v.duplicateRecordIds;
+    $('duplicate-households').textContent = v.duplicateHouseholdIds;
+    $('duplicate-folders').textContent = v.duplicateFolders;
+    $('invalid').textContent = v.missingRecordsSource + v.invalidRecords + v.invalidHouseholds + v.invalidFolders;
+    const issues = Object.values(v).reduce((sum, n) => sum + n, 0);
+    $('status').className = issues ? 'status error' : 'status';
+    $('status').textContent = issues ? 'Cần rà soát dữ liệu' : 'Cấu trúc dữ liệu đạt kiểm tra sơ bộ';
+    $('warnings').innerHTML = issues
+      ? '<div class="warning danger">Phát hiện ' + issues + ' vấn đề (bao gồm thiếu khóa dữ liệu khảo sát nếu có). Chức năng tải backup bị khóa để tránh tạo bản sao từ dữ liệu chưa hợp lệ.</div>'
+      : '<div class="warning">Đây là kiểm tra cấu trúc và tính nhất quán cơ bản, không thay thế đối chiếu thủ công với thiết bị nguồn.</div>';
+    $('backup').disabled = issues > 0;
+    $('message').textContent = 'Đã kiểm tra xong. Dữ liệu nguồn chưa bị thay đổi.';
+  } catch (error) { showError(error); }
+}
+$('refresh').addEventListener('click', refresh);
+window.addEventListener('storage', event => {
+  if (Object.values(latestPreview?.source?.keys || {}).includes(event.key)) {
+    latestPreview = null;
+    invalidateBackup('Dữ liệu nguồn vừa thay đổi ở tab khác. Hãy kiểm tra lại và chọn backup mới.');
+    $('message').textContent = 'Phát hiện thay đổi localStorage từ tab khác; backup cũ đã bị vô hiệu hóa.';
+  }
+});
+$('backup-file').addEventListener('change', async event => {
+  verifiedBackup = null;
+  $('operator-confirm').checked = false;
+  $('operator-confirm').disabled = true;
+  $('migrate').disabled = true;
+  const file = event.target.files?.[0];
+  if (!file || !latestPreview?.ready_for_operator_review) {
+    $('backup-check').textContent = 'Nguồn chưa đạt preflight hoặc chưa chọn file.';
+    return;
+  }
+  try {
+    const envelope = JSON.parse(await file.text());
+    const source = latestPreview.snapshot;
+    const canonical = value => {
+      if (Array.isArray(value)) return value.map(canonical);
+      if (value && typeof value === 'object') return Object.keys(value).sort().reduce((o,k)=>(o[k]=canonical(value[k]),o),{});
+      return value;
+    };
+    const sortBy = (items,key) => [...items].sort((a,b)=>String(a[key]).localeCompare(String(b[key])));
+    const same = JSON.stringify(canonical({
+      records:sortBy(source.records,'id'), households:sortBy(source.households,'household_id'), folders:[...source.folders].sort()
+    })) === JSON.stringify(canonical({
+      records:sortBy(envelope.records || [],'id'), households:sortBy(envelope.households || [],'household_id'), folders:[...(envelope.folders || [])].sort()
+    }));
+    if (envelope.project !== 'NAM PHUOC 2027' || !['PHOTO-TO-GIS-1.5','PHOTO-TO-GIS-1.4'].includes(envelope.schema) || !same) {
+      throw new Error('Backup không khớp dữ liệu nguồn hiện tại hoặc sai dự án/schema.');
+    }
+    verifiedBackup = envelope;
+    $('backup-check').textContent = 'Đã đọc file và đối chiếu khớp toàn bộ dữ liệu nguồn. File: ' + file.name;
+    $('operator-confirm').disabled = false;
+  } catch (error) {
+    $('backup-check').textContent = 'Không chấp nhận backup: ' + error.message;
+  }
+});
+$('operator-confirm').addEventListener('change', event => {
+  $('migrate').disabled = !(event.target.checked && verifiedBackup && latestPreview?.ready_for_operator_review);
+});
+$('migrate').addEventListener('click', async () => {
+  if (!verifiedBackup || !$('operator-confirm').checked || !latestPreview?.ready_for_operator_review) return;
+  $('migrate').disabled = true;
+  $('migration-result').textContent = 'Đang kiểm tra lại nguồn mới nhất trước khi ghi…';
+  try {
+    const freshPreview = await createMigrationPreview();
+    const freshCheck = compareSnapshots(latestPreview.snapshot, freshPreview.snapshot);
+    if (!freshPreview.ready_for_operator_review || !freshCheck.ok) {
+      latestPreview = freshPreview;
+      invalidateBackup('Nguồn đã thay đổi hoặc không còn đạt preflight. Hãy kiểm tra lại và chọn file backup mới.');
+      $('migration-result').textContent = 'ĐÃ DỪNG: dữ liệu nguồn thay đổi kể từ lần đối chiếu backup. Chưa ghi vào IndexedDB.';
+      return;
+    }
+    latestPreview = freshPreview;
+    const backupCheck = compareSnapshots(freshPreview.snapshot, verifiedBackup);
+    if (!backupCheck.ok) {
+      invalidateBackup('Backup không còn khớp snapshot nguồn mới nhất.');
+      $('migration-result').textContent = 'ĐÃ DỪNG: backup không khớp nguồn mới nhất. Chưa ghi vào IndexedDB.';
+      return;
+    }
+    $('migration-result').textContent = 'Đang sao chép và đối chiếu. Không đóng tab…';
+    const result = await migrateAndVerifySnapshot(freshPreview.snapshot, verifiedBackup, {
+      validateSource: () => {
+        try { return compareSnapshots(freshPreview.snapshot, readLegacySnapshot().snapshot).ok; }
+        catch { return false; }
+      }
+    });
+    $('migration-result').textContent = result.status === 'verified'
+      ? 'ĐÃ ĐỐI CHIẾU: Dữ liệu và SHA-256 ảnh khớp với backup và nguồn. localStorage chưa bị thay đổi.'
+      : 'KẾT QUẢ: ' + result.status + '. ' + (result.migration?.reason || result.recovery || 'Cần rà soát thủ công.');
+    if (result.verification) {
+      const acceptance = createMigrationAcceptanceReport(freshPreview.snapshot, await getSnapshot());
+      acceptance.media_sha256 = result.media_verification || { supported: false, ok: false, reason: 'Không có kết quả SHA-256.' };
+      acceptance.passed = acceptance.passed && acceptance.media_sha256.ok;
+      $('acceptance-report').style.display = 'block';
+      $('acceptance-report').textContent = JSON.stringify(acceptance, null, 2);
+      $('migration-result').textContent += acceptance.passed
+        ? ' Báo cáo nghiệm thu: ĐẠT.'
+        : ' Báo cáo nghiệm thu: KHÔNG ĐẠT; xem danh sách sai khác.';
+    }
+    if (result.verification) {
+      $('migration-result').textContent += ' Records: ' + result.verification.record_count_actual + '/' + result.verification.record_count_expected +
+        '; households: ' + result.verification.household_count_actual + '/' + result.verification.household_count_expected +
+        '; folders: ' + result.verification.folder_count_actual + '/' + result.verification.folder_count_expected + '.';
+    }
+  } catch (error) {
+    $('migration-result').textContent = 'LỖI: ' + error.message + ' Dữ liệu nguồn được giữ nguyên; cần kiểm tra thủ công.';
+  }
+});
+$('backup').addEventListener('click', async () => {
+  if (!latestPreview?.ready_for_operator_review) return;
+  const envelope = createBackupEnvelope(latestPreview);
+  $('message').textContent = 'Đang tạo manifest SHA-256 cho dữ liệu và ảnh. Vui lòng chờ…';
+  const snapshotManifest = await createSnapshotIntegrityManifest(envelope);
+  if (!snapshotManifest.supported || !snapshotManifest.ok) {
+    $('message').textContent = 'Không thể tạo manifest SHA-256 cho snapshot. Backup chưa được xuất.';
+    return;
+  }
+  envelope.snapshot_manifest = snapshotManifest;
+  const mediaManifest = await createMediaIntegrityReport(envelope);
+  if (!mediaManifest.supported || !mediaManifest.ok) {
+    $('message').textContent = 'Không thể tạo manifest SHA-256. Backup chưa được xuất.';
+    return;
+  }
+  envelope.media_manifest = mediaManifest;
+  const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'nam-phuoc-gis-backup-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $('message').textContent = 'Đã tạo yêu cầu tải backup. Hãy xác nhận file đã được lưu trên thiết bị.';
+});
+let restoreEnvelope = null;
+$('restore-file').addEventListener('change', async event => {
+  restoreEnvelope = null;
+  $('restore-confirm').checked = false;
+  $('restore-confirm').disabled = true;
+  $('restore-start').disabled = true;
+  $('restore-report').style.display = 'none';
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const envelope = JSON.parse(await file.text());
+    if (envelope.project !== 'NAM PHUOC 2027' ||
+        envelope.schema !== 'PHOTO-TO-GIS-1.5' ||
+        !Array.isArray(envelope.records) || !Array.isArray(envelope.households) ||
+        !Array.isArray(envelope.folders)) {
+      throw new Error('File không đúng dự án, schema PHOTO-TO-GIS-1.5 hoặc cấu trúc backup.');
+    }
+    const snapshotCheck = await compareSnapshotIntegrityManifests(envelope.snapshot_manifest, envelope);
+    if (!snapshotCheck.supported || !snapshotCheck.ok) {
+      throw new Error('Manifest SHA-256 toàn snapshot không hợp lệ hoặc dữ liệu đã thay đổi.');
+    }
+    const mediaCheck = await compareMediaManifests(envelope.media_manifest, await createMediaIntegrityReport(envelope));
+    if (!mediaCheck.supported || !mediaCheck.ok) {
+      throw new Error('Manifest SHA-256 ảnh không hợp lệ hoặc dữ liệu ảnh đã thay đổi.');
+    }
+    restoreEnvelope = envelope;
+    $('restore-status').textContent = 'Đã kiểm tra SHA-256 dữ liệu và ảnh: ' + envelope.records.length +
+      ' records, ' + envelope.households.length + ' households, ' + envelope.folders.length + ' folders. Chưa ghi dữ liệu.';
+    $('restore-confirm').disabled = false;
+  } catch (error) {
+    $('restore-status').textContent = 'Không chấp nhận file: ' + error.message;
+  }
+});
+$('restore-confirm').addEventListener('change', event => {
+  $('restore-start').disabled = !(event.target.checked && restoreEnvelope);
+});
+$('restore-start').addEventListener('click', async () => {
+  if (!restoreEnvelope || !$('restore-confirm').checked) return;
+  $('restore-start').disabled = true;
+  $('restore-status').textContent = 'Đang kiểm tra và phục hồi. Không đóng tab…';
+  try {
+    const result = await restoreBackupToEmptyDatabase(restoreEnvelope);
+    $('restore-status').textContent = 'KẾT QUẢ: ' + result.status +
+      (result.status === 'restored_verified'
+        ? '. Phục hồi và đối chiếu SHA-256 thành công.'
+        : '. Dữ liệu đích không bị ghi đè; xem chi tiết.');
+    $('restore-report').style.display = 'block';
+    $('restore-report').textContent = JSON.stringify(result, null, 2);
+    if (result.status !== 'restored_verified') {
+      $('restore-confirm').checked = false;
+    }
+  } catch (error) {
+    $('restore-status').textContent = 'LỖI: ' + error.message + ' Không xóa file backup; cần kiểm tra thủ công.';
+    $('restore-confirm').checked = false;
+  }
+});
+let combinedBundle = null;
+function invalidateCombined(message = 'Chọn lại cả hai file và chạy preflight.') {
+  combinedBundle = null;
+  $('combined-preflight').disabled = !($('combined-project-file').files?.length && $('combined-media-file').files?.length);
+  $('combined-confirm').checked = false;
+  $('combined-confirm').disabled = true;
+  $('combined-restore').disabled = true;
+  $('combined-status').textContent = message;
+  $('combined-report').style.display = 'none';
+}
+for (const id of ['combined-project-file', 'combined-media-file']) {
+  $(id).addEventListener('change', () => invalidateCombined('File đã thay đổi. Hãy chạy lại preflight cho cả hai file.'));
+}
+$('combined-preflight').addEventListener('click', async () => {
+  combinedBundle = null;
+  $('combined-confirm').checked = false;
+  $('combined-confirm').disabled = true;
+  $('combined-restore').disabled = true;
+  const projectFile = $('combined-project-file').files?.[0];
+  const mediaFile = $('combined-media-file').files?.[0];
+  if (!projectFile || !mediaFile) {
+    invalidateCombined('Cần chọn đủ backup hồ sơ và backup kho ảnh.');
+    return;
+  }
+  $('combined-status').textContent = 'Đang đọc và xác minh hai file. Chưa ghi dữ liệu vào IndexedDB…';
+  try {
+    const projectBackup = JSON.parse(await projectFile.text());
+    const mediaBackup = JSON.parse(await mediaFile.text());
+    const bundle = { project: 'NAM PHUOC 2027', project_backup: projectBackup, media_backup: mediaBackup };
+    const report = await inspectCombinedRestoreBundle(bundle);
+    $('combined-report').style.display = 'block';
+    $('combined-report').textContent = JSON.stringify(report, null, 2);
+    if (!report.valid) {
+      $('combined-status').textContent = 'PREFLIGHT KHÔNG ĐẠT. Không thể xác nhận hoặc phục hồi.';
+      return;
+    }
+    combinedBundle = bundle;
+    $('combined-status').textContent = 'PREFLIGHT ĐẠT: manifest SHA-256 và liên kết hồ sơ–ảnh hợp lệ. Chưa ghi dữ liệu.';
+    $('combined-confirm').disabled = false;
+  } catch (error) {
+    $('combined-status').textContent = 'Không thể kiểm tra backup: ' + error.message;
+  }
+});
+$('combined-confirm').addEventListener('change', event => {
+  $('combined-restore').disabled = !(event.target.checked && combinedBundle);
+});
+$('combined-restore').addEventListener('click', async () => {
+  if (!combinedBundle || !$('combined-confirm').checked) return;
+  $('combined-restore').disabled = true;
+  $('combined-status').textContent = 'Đang phục hồi kết hợp. Không đóng tab…';
+  try {
+    const result = await restoreCombinedBackupToEmptyDatabase(combinedBundle);
+    $('combined-report').style.display = 'block';
+    $('combined-report').textContent = JSON.stringify(result, null, 2);
+    $('combined-status').textContent = result.status === 'restored_verified'
+      ? 'PHỤC HỒI THÀNH CÔNG: hồ sơ, ảnh và SHA-256 đã được xác minh.'
+      : 'PHỤC HỒI KHÔNG HOÀN TẤT: ' + result.status + '. Dữ liệu đích không bị ghi đè; xem báo cáo.';
+    if (result.status !== 'restored_verified') $('combined-confirm').checked = false;
+  } catch (error) {
+    $('combined-status').textContent = 'LỖI PHỤC HỒI: ' + error.message + '. Giữ nguyên hai file backup để kiểm tra.';
+    $('combined-confirm').checked = false;
+  }
+});
+$('conflict-refresh').addEventListener('click', async () => {
+  $('conflict-status').textContent = 'Đang đọc các xung đột cần người vận hành xử lý…';
+  $('conflict-list').replaceChildren();
+  try {
+    const conflicts = await listUnresolvedConflicts();
+    if (!conflicts.length) { $('conflict-status').textContent = 'Không có xung đột đang chờ xử lý trên thiết bị này.'; return; }
+    $('conflict-status').textContent = conflicts.length + ' xung đột cần quyết định thủ công.';
+    for (const conflict of conflicts) {
+      const card = document.createElement('div');
+      card.style.gridColumn = '1 / -1'; card.style.padding = '14px';
+      card.style.border = '1px solid var(--line)'; card.style.borderRadius = '12px';
+      const title = document.createElement('strong');
+      title.textContent = conflict.entity_type + ' · ' + conflict.entity_id;
+      const meta = document.createElement('p'); meta.className = 'note';
+      meta.textContent = 'Base revision: ' + conflict.base_revision + ' · Local: ' +
+        conflict.local_revision + ' · Server: ' + conflict.server_revision;
+      const versions = document.createElement('pre'); versions.className = 'mono';
+      versions.style.whiteSpace = 'pre-wrap'; versions.style.overflowWrap = 'anywhere';
+      versions.textContent = JSON.stringify({ local: conflict.local_payload, remote: conflict.remote_payload }, null, 2);
+      const select = document.createElement('select');
+      for (const [value, label] of [['keep_local','Giữ bản cục bộ'],['accept_remote','Nhận bản máy chủ'],['manual_merge','Nhập bản hợp nhất']]) {
+        const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
+      }
+      const manual = document.createElement('textarea');
+      manual.placeholder = 'Chỉ dùng khi chọn nhập bản hợp nhất: dán JSON đầy đủ của hồ sơ đã được rà soát.';
+      manual.rows = 5; manual.style.width = '100%'; manual.style.marginTop = '8px';
+      const key = document.createElement('input'); key.placeholder = 'Idempotency key mới (bắt buộc nếu giữ/hợp nhất bản cục bộ)';
+      key.style.width = '100%'; key.style.marginTop = '8px';
+      const button = document.createElement('button'); button.textContent = 'Xác nhận quyết định';
+      button.style.marginTop = '8px';
+      const result = document.createElement('p'); result.className = 'note'; result.setAttribute('role','status');
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const strategy = select.value;
+          const args = { change_id: conflict.change_id, strategy };
+          if (strategy !== 'accept_remote') args.idempotency_key = key.value.trim();
+          if (strategy === 'manual_merge') args.merged_entity = JSON.parse(manual.value);
+          const outcome = await resolveRemoteConflict(args);
+          result.textContent = 'Đã xử lý: ' + outcome.status + '. Đọc lại danh sách để xác nhận.';
+          card.style.opacity = '.65';
+        } catch (error) { result.textContent = 'Chưa xử lý: ' + error.message; button.disabled = false; }
+      });
+      card.append(title, meta, versions, select, manual, key, button, result);
+      $('conflict-list').append(card);
+    }
+  } catch (error) { $('conflict-status').textContent = 'Lỗi đọc xung đột: ' + error.message; }
+});
+$('media-refresh').addEventListener('click', async () => {
+  $('media-status').textContent = 'Đang đọc metadata kho ảnh…';
+  $('media-metrics').replaceChildren();
+  try {
+    const summary = await getMediaStorageSummary();
+    for (const [label, value] of [
+      ['Số ảnh', summary.count],
+      ['Tổng dung lượng', fmt(summary.total_bytes)],
+      ['MIME', Object.keys(summary.mime_types).join(', ') || 'Chưa có']
+    ]) {
+      const item = document.createElement('div'); item.className = 'metric';
+      const strong = document.createElement('strong'); strong.textContent = String(value);
+      const span = document.createElement('span'); span.textContent = label;
+      item.append(strong, span); $('media-metrics').append(item);
+    }
+    $('media-status').textContent = 'Đã đọc metadata. Nội dung Blob không được tải lên hoặc thay đổi.';
+  } catch (error) { $('media-status').textContent = 'Lỗi đọc kho ảnh: ' + error.message; }
+});
+$('media-backup').addEventListener('click', async () => {
+  $('media-backup-status').textContent = 'Đang kiểm tra và đóng gói ảnh cùng manifest SHA-256…';
+  try {
+    const envelope = await createMediaBackupEnvelope();
+    const blob = new Blob([JSON.stringify(envelope)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url; link.download = 'nam-phuoc-2027-media-backup.json';
+    link.click(); URL.revokeObjectURL(url);
+    $('media-backup-report').style.display = 'block';
+    $('media-backup-report').textContent = JSON.stringify({
+      project: envelope.project, schema: envelope.schema,
+      media_count: envelope.media_count, total_bytes: envelope.total_bytes,
+      manifest: envelope.manifest
+    }, null, 2);
+    $('media-backup-status').textContent = 'Đã tạo backup. Hãy lưu file tại nơi bảo mật; file có thể chứa ảnh và dữ liệu riêng tư.';
+  } catch (error) { $('media-backup-status').textContent = 'Không thể tạo backup: ' + error.message; }
+});
+$('media-backup-inspect').addEventListener('click', async () => {
+  const file = $('media-backup-file').files?.[0];
+  if (!file) { $('media-backup-status').textContent = 'Chọn file backup trước.'; return; }
+  $('media-backup-status').textContent = 'Đang xác minh manifest và SHA-256; chưa ghi dữ liệu.';
+  try {
+    const envelope = JSON.parse(await file.text());
+    const report = await inspectMediaBackupEnvelope(envelope);
+    $('media-backup-report').style.display = 'block';
+    $('media-backup-report').textContent = JSON.stringify(report, null, 2);
+    $('media-backup-status').textContent = report.ok
+      ? 'Backup hợp lệ về cấu trúc và checksum. Chưa thực hiện phục hồi.'
+      : 'Backup KHÔNG ĐẠT xác minh. Không phục hồi file này.';
+  } catch (error) { $('media-backup-status').textContent = 'File không hợp lệ: ' + error.message; }
+});
+$('media-restore').addEventListener('click', async () => {
+  const file = $('media-backup-file').files?.[0];
+  if (!file || !$('media-restore-confirm').checked) {
+    $('media-backup-status').textContent = 'Chọn file backup và xác nhận trước khi phục hồi.';
+    return;
+  }
+  $('media-backup-status').textContent = 'Đang xác minh file trước khi phục hồi…';
+  try {
+    const envelope = JSON.parse(await file.text());
+    const report = await inspectMediaBackupEnvelope(envelope);
+    if (!report.ok) throw new Error('Checksum/manifest không đạt; từ chối phục hồi.');
+    const restored = await restoreMediaBackupToEmptyStore(envelope);
+    $('media-backup-report').style.display = 'block';
+    $('media-backup-report').textContent = JSON.stringify(restored, null, 2);
+    $('media-backup-status').textContent = 'Đã phục hồi và xác minh checksum. Không thay đổi hồ sơ khảo sát.';
+  } catch (error) { $('media-backup-status').textContent = 'Phục hồi bị từ chối/thất bại: ' + error.message; }
+});
+$('media-linkage').addEventListener('click', async () => {
+  $('media-status').textContent = 'Đang đối chiếu mã liên kết; không tự ghép ảnh theo vị trí hoặc khoảng cách.';
+  try {
+    const snapshot = await getSnapshot();
+    const report = await createMediaLinkageReport(snapshot.records);
+    $('media-report').style.display = 'block';
+    $('media-report').textContent = JSON.stringify(report, null, 2);
+    $('media-status').textContent = report.ok
+      ? 'Không phát hiện ảnh mồ côi hoặc ID ảnh trùng.'
+      : 'Có liên kết cần rà soát. Báo cáo không tự sửa hoặc ghép dữ liệu.';
+  } catch (error) { $('media-status').textContent = 'Không thể đối chiếu: ' + error.message; }
+});
+$('media-verify').addEventListener('click', async () => {
+  const recordId = $('media-record-id').value.trim();
+  if (!recordId) { $('media-status').textContent = 'Nhập record ID trước khi xác minh.'; return; }
+  $('media-status').textContent = 'Đang tính lại SHA-256…';
+  try {
+    const report = await verifyMediaAssets(recordId);
+    $('media-report').style.display = 'block';
+    $('media-report').textContent = JSON.stringify(report, null, 2);
+    $('media-status').textContent = report.count
+      ? (report.ok ? 'SHA-256 KHỚP · ' : 'CẢNH BÁO TOÀN VẸN · ') + report.count + ' ảnh.'
+      : 'Không tìm thấy ảnh gắn với record ID này.';
+  } catch (error) { $('media-status').textContent = 'Lỗi xác minh: ' + error.message; }
+});
+$('outbox-refresh').addEventListener('click', async () => {
+  $('outbox-status').textContent = 'Đang đọc hàng đợi cục bộ…';
+  $('outbox-metrics').replaceChildren();
+  $('outbox-list').replaceChildren();
+  try {
+    const [summary, rows] = await Promise.all([getOfflineQueueSummary(), listOfflineChanges()]);
+    for (const key of ['total', 'pending', 'failed', 'conflict', 'synced']) {
+      const item = document.createElement('div'); item.className = 'metric';
+      const strong = document.createElement('strong'); strong.textContent = String(summary[key]);
+      const span = document.createElement('span'); span.textContent = key;
+      item.append(strong, span); $('outbox-metrics').append(item);
+    }
+    for (const row of rows) {
+      const item = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = row.entity_type + ' · ' + row.entity_id;
+      const detail = document.createElement('p');
+      detail.className = 'note';
+      detail.textContent = row.operation + ' · ' + row.status + ' · ' + row.created_at;
+      item.append(title, detail);
+      $('outbox-list').append(item);
+    }
+    $('outbox-status').textContent = rows.length
+      ? 'Đã đọc ' + rows.length + ' thay đổi. Dữ liệu chỉ nằm trên thiết bị này; chưa gửi lên máy chủ.'
+      : 'Hàng đợi đang trống.';
+  } catch (error) {
+    $('outbox-status').textContent = 'Không đọc được hàng đợi: ' + error.message;
+  }
+});
+$('field-inspect').addEventListener('click', async () => {
+  $('field-status').textContent = 'Đang kiểm tra API thiết bị, không yêu cầu quyền…';
+  try {
+    const report = await inspectFieldDeviceReadiness();
+    $('field-status').textContent = report.readiness_label;
+    $('field-report').style.display = 'block';
+    $('field-report').textContent = JSON.stringify(report, null, 2);
+  } catch (error) {
+    $('field-status').textContent = 'Lỗi kiểm tra: ' + error.message;
+  }
+});
+$('field-camera').addEventListener('click', async () => {
+  $('field-status').textContent = 'Đang yêu cầu quyền camera. Cho phép trên cửa sổ trình duyệt nếu được hỏi…';
+  try {
+    const result = await requestCameraReadinessTest();
+    $('field-status').textContent = 'CAMERA OK · ' + result.track_count + ' video track đã mở và được đóng ngay sau phép thử.';
+  } catch (error) { $('field-status').textContent = 'CAMERA CHƯA ĐẠT · ' + error.message; }
+});
+$('field-gps').addEventListener('click', async () => {
+  $('field-status').textContent = 'Đang yêu cầu quyền định vị và lấy độ chính xác GPS. Không lưu tọa độ…';
+  try {
+    const result = await requestLocationReadinessTest();
+    $('field-status').textContent = 'GPS OK · Độ chính xác báo cáo: ' +
+      (result.accuracy_m === null ? 'không rõ' : result.accuracy_m + ' m') +
+      '. Tọa độ không được lưu.';
+    $('field-report').style.display = 'block';
+    $('field-report').textContent = JSON.stringify(result, null, 2);
+  } catch (error) { $('field-status').textContent = 'GPS CHƯA ĐẠT · ' + error.message; }
+});
+$('field-estimate').addEventListener('click', () => {
+  try {
+    const estimate = estimateFieldStorage({
+      photosPerDay: Number($('field-photos').value),
+      averagePhotoBytes: Number($('field-photo-mb').value) * 1024 * 1024,
+      surveyDays: Number($('field-days').value),
+      reserveRatio: Number($('field-reserve').value) / 100
+    });
+    $('field-estimate-status').textContent = 'Khuyến nghị dung lượng cho ảnh: ' + fmt(estimate.recommended_bytes) +
+      ' (đã gồm ' + Math.round(estimate.reserve_ratio * 100) + '% dự phòng). ' + estimate.note;
+  } catch (error) { $('field-estimate-status').textContent = 'Thông số chưa hợp lệ: ' + error.message; }
+});
+$('run-diagnostics').addEventListener('click', async () => {
+  $('diagnostics-status').textContent = 'Đang kiểm tra các API và dung lượng…';
+  $('diagnostics-metrics').replaceChildren();
+  try {
+    const report = await inspectStorageReadiness();
+    const metrics = [
+      ['IndexedDB', report.indexed_db.openable ? 'Sẵn sàng đọc' : 'Không truy cập'],
+      ['Local storage', report.local_storage.readable ? 'Đọc được' : 'Không đọc được'],
+      ['Dung lượng đã dùng', report.quota.usage_percent === null ? 'Không rõ' : report.quota.usage_percent + '%'],
+      ['Dung lượng còn lại', report.quota.free_bytes === null ? 'Không rõ' : fmt(report.quota.free_bytes)],
+      ['SHA-256', report.capabilities.webCryptoSha256 ? 'Có hỗ trợ' : 'Không hỗ trợ'],
+      ['Secure context', report.capabilities.secureContext ? 'Có' : 'Không']
+    ];
+    for (const [label, value] of metrics) {
+      const item = document.createElement('div');
+      item.className = 'metric';
+      const strong = document.createElement('strong');
+      strong.textContent = value;
+      const span = document.createElement('span');
+      span.textContent = label;
+      item.append(strong, span);
+      $('diagnostics-metrics').append(item);
+    }
+    $('diagnostics-status').textContent = report.ready_for_fieldwork
+      ? 'Đạt các kiểm tra kỹ thuật cơ bản. Vẫn cần backup và thử phục hồi trước khảo sát.'
+      : 'Cần xử lý cảnh báo trước khi sử dụng thiết bị cho khảo sát.';
+    $('diagnostics-report').style.display = 'block';
+    $('diagnostics-report').textContent = JSON.stringify(report, null, 2);
+  } catch (error) {
+    $('diagnostics-status').textContent = 'Lỗi kiểm tra: ' + error.message;
+  }
+});
+let latestOperatorReport = null;
+function downloadOperatorArtifact(filename, mime, body) {
+  const blob = new Blob([body], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$('operator-report-generate').addEventListener('click', async () => {
+  $('operator-report-status').textContent = 'Đang tổng hợp chẩn đoán chỉ đọc…';
+  $('operator-report-json').disabled = true;
+  $('operator-report-text').disabled = true;
+  latestOperatorReport = null;
+  try {
+    latestOperatorReport = await createOperatorRecoveryReport();
+    $('operator-report-preview').style.display = 'block';
+    $('operator-report-preview').textContent = formatOperatorRecoverySummary(latestOperatorReport);
+    $('operator-report-json').disabled = false;
+    $('operator-report-text').disabled = false;
+    const label = latestOperatorReport.status === 'blocked' ? 'BỊ CHẶN' :
+      latestOperatorReport.status === 'review_required' ? 'CẦN RÀ SOÁT' : 'KHÔNG CÓ LỖI CHẶN';
+    $('operator-report-status').textContent = 'Đã tạo báo cáo · ' + label +
+      ' · ' + latestOperatorReport.issue_count + ' mã vấn đề. Không có dữ liệu nguồn nào bị thay đổi.';
+  } catch {
+    $('operator-report-status').textContent = 'Không thể tạo báo cáo. Dữ liệu không bị thay đổi.';
+    $('operator-report-preview').style.display = 'none';
+  }
+});
+$('operator-report-json').addEventListener('click', () => {
+  if (!latestOperatorReport) return;
+  try {
+    downloadOperatorArtifact('nam-phuoc-gis-operator-report.json', 'application/json;charset=utf-8',
+      serializeOperatorRecoveryReport(latestOperatorReport));
+    $('operator-report-status').textContent = 'Đã tạo tệp JSON từ báo cáo hiện tại.';
+  } catch {
+    $('operator-report-status').textContent = 'Không thể xuất JSON; hãy tạo lại báo cáo.';
+  }
+});
+$('operator-report-text').addEventListener('click', () => {
+  if (!latestOperatorReport) return;
+  try {
+    downloadOperatorArtifact('nam-phuoc-gis-operator-summary.txt', 'text/plain;charset=utf-8',
+      '\uFEFF' + formatOperatorRecoverySummary(latestOperatorReport));
+    $('operator-report-status').textContent = 'Đã tạo tệp TXT từ báo cáo hiện tại.';
+  } catch {
+    $('operator-report-status').textContent = 'Không thể xuất TXT; hãy tạo lại báo cáo.';
+  }
+});
+$('diagnostics-backup').addEventListener('change', async event => {
+  $('diagnostics-backup-report').style.display = 'none';
+  const file = event.target.files?.[0];
+  if (!file) return;
+  $('diagnostics-backup-status').textContent = 'Đang kiểm tra file backup và manifest…';
+  try {
+    const envelope = JSON.parse(await file.text());
+    const report = await inspectPortableBackup(envelope);
+    $('diagnostics-backup-status').textContent = report.valid
+      ? 'BACKUP HỢP LỆ · Manifest SHA-256 khớp. Chưa thực hiện phục hồi.'
+      : 'BACKUP KHÔNG ĐẠT · ' + report.errors.join(' ');
+    $('diagnostics-backup-report').style.display = 'block';
+    $('diagnostics-backup-report').textContent = JSON.stringify(report, null, 2);
+  } catch (error) {
+    $('diagnostics-backup-status').textContent = 'Không đọc được file: ' + error.message;
+  }
+});
+$('check-target').addEventListener('click', async () => {
+  $('target-status').textContent = 'Đang mở IndexedDB…';
+  try {
+    const snapshot = await getSnapshot();
+    $('target-status').textContent = 'IndexedDB đang có ' + snapshot.records.length + ' bản ghi, ' +
+      snapshot.households.length + ' hồ sơ hộ và ' + snapshot.folders.length + ' thư mục. Chưa thực hiện ghi hoặc chuyển đổi.';
+  } catch (error) {
+    $('target-status').textContent = 'Không thể đọc IndexedDB: ' + error.message;
+  }
+});
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "NAM PHƯỚC 2027 GIS",
+  "short_name": "Nam Phước GIS",
+  "description": "Ứng dụng khảo sát hiện trường, quản lý hộ dân và bản đồ GIS Nam Phước 2027.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f3f7f5",
+  "theme_color": "#173d34",
+  "icons": [{"src":"./icons/nam-phuoc-gis.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]
+}
