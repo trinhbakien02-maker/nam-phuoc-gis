@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test('offline outbox persists locally and deduplicates idempotency keys', async ({ page }) => {
-  await page.goto('/');
+  // These tests import local storage modules only; do not wait for remote CDN scripts.
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const outbox = await import('/src/storage/offline-outbox.js');
     const input = {
@@ -25,7 +26,7 @@ test('offline outbox persists locally and deduplicates idempotency keys', async 
 });
 
 test('outbox records failed attempts and only permits safe state transitions', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const outbox = await import('/src/storage/offline-outbox.js');
     const queued = await outbox.enqueueOfflineChange({
@@ -48,7 +49,7 @@ test('outbox records failed attempts and only permits safe state transitions', a
 });
 
 test('outbox rejects invalid project, operation and malformed payload', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const outbox = await import('/src/storage/offline-outbox.js');
     const cases = [
@@ -68,7 +69,7 @@ test('outbox rejects invalid project, operation and malformed payload', async ({
 });
 
 test('IndexedDB v1 data survives non-destructive upgrade to offline outbox v2', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const legacy = await new Promise((resolve, reject) => {
       const request = indexedDB.open('nam-phuoc-2027-gis', 1);
