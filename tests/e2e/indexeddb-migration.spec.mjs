@@ -864,3 +864,59 @@ test('simultaneous migrations from different sources preserve one source and rep
   expect(['parallel-source-a', 'parallel-source-b']).toContain(result.snapshot.records[0].id);
   expect(result.snapshot.folders).toHaveLength(1);
 });
+
+
+test('migration acceptance report summarizes mismatches without exposing household identifiers or private fields', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { createMigrationAcceptanceReport } = await import('/src/storage/indexeddb-store.js');
+    const expected = {
+      records: [{
+        id: 'PRIVATE_RECORD_IDENTIFIER_001',
+        householdId: 'PRIVATE_HOUSEHOLD_IDENTIFIER_001',
+        lat: 15.8,
+        lon: 108.2,
+        notes: 'PRIVATE_SURVEY_NOTE_SENTINEL'
+      }],
+      households: [{
+        household_id: 'PRIVATE_HOUSEHOLD_IDENTIFIER_001',
+        name: 'PRIVATE_HOUSEHOLD_NAME_SENTINEL',
+        risk_review: { status: 'pending', detail: 'PRIVATE_RISK_NOTE_SENTINEL' }
+      }],
+      folders: ['Private folder label']
+    };
+    const actual = {
+      records: [{
+        id: 'PRIVATE_RECORD_IDENTIFIER_001',
+        householdId: 'PRIVATE_HOUSEHOLD_IDENTIFIER_001',
+        lat: 15.8,
+        lon: 108.2,
+        notes: 'CHANGED_SURVEY_NOTE_SENTINEL'
+      }],
+      households: [{
+        household_id: 'PRIVATE_HOUSEHOLD_IDENTIFIER_001',
+        name: 'PRIVATE_HOUSEHOLD_NAME_SENTINEL',
+        risk_review: { status: 'pending', detail: 'PRIVATE_RISK_NOTE_SENTINEL' }
+      }],
+      folders: ['Private folder label']
+    };
+    const report = createMigrationAcceptanceReport(expected, actual);
+    const serialized = JSON.stringify(report);
+    return {
+      report,
+      leaks: [
+        'PRIVATE_RECORD_IDENTIFIER_001',
+        'PRIVATE_HOUSEHOLD_IDENTIFIER_001',
+        'PRIVATE_SURVEY_NOTE_SENTINEL',
+        'CHANGED_SURVEY_NOTE_SENTINEL',
+        'PRIVATE_HOUSEHOLD_NAME_SENTINEL',
+        'PRIVATE_RISK_NOTE_SENTINEL',
+        'Private folder label'
+      ].filter(value => serialized.includes(value))
+    };
+  });
+  expect(result.report.passed).toBe(false);
+  expect(result.report.entity_comparison.records.changed_count).toBe(1);
+  expect(result.report.entity_comparison.households.missing_count).toBe(0);
+  expect(result.leaks).toEqual([]);
+});
