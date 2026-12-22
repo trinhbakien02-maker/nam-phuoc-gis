@@ -336,3 +336,83 @@ export async function createMediaLinkageReport(records) {
     };
   } finally { db.close(); }
 }
+
+
+/**
+ * Read-only, privacy-safe audit of survey records against stored image assets.
+ * Returns aggregate counts only; identifiers, coordinates and image bytes are never returned.
+ */
+export async function inspectMediaLinkageIntegrity(records) {
+  if (!Array.isArray(records)) throw new TypeError('records must be an array.');
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(['media_assets'], 'readonly');
+    const done = transactionDone(tx);
+    const assets = await requestResult(tx.objectStore('media_assets').getAll());
+    await done;
+
+    const recordIds = new Set(records.map(record => record?.id)
+      .filter(id => typeof id === 'string' && id.length > 0));
+    const assetIds = new Set();
+    const duplicateMediaIds = new Set();
+    const linkedRecordCounts = new Map();
+    let danglingAssets = 0;
+    let invalidMetadata = 0;
+    let checksumFailures = 0;
+    let byteSizeFailures = 0;
+    let mimeFailures = 0;
+
+    for (const asset of assets) {
+      if (!asset || typeof asset.media_id !== 'string' || !asset.media_id ||
+          typeof asset.record_id !== 'string' || !asset.record_id) {
+        invalidMetadata++;
+        continue;
+      }
+      if (assetIds.has(asset.media_id)) duplicateMediaIds.add(asset.media_id);
+      assetIds.add(asset.media_id);
+      linkedRecordCounts.set(asset.record_id, (linkedRecordCounts.get(asset.record_id) || 0) + 1);
+      if (!recordIds.has(asset.record_id)) danglingAssets++;
+      if (!(asset.blob instanceof Blob)) {
+        invalidMetadata++;
+        continue;
+      }
+      if (asset.blob.size !== asset.byte_size) byteSizeFailures++;
+      if (asset.blob.type !== asset.mime_type) mimeFailures++;
+      try {
+        if (await sha256(asset.blob) !== asset.sha256) checksumFailures++;
+      } catch {
+        checksumFailures++;
+      }
+    }
+
+    const recordsWithLegacyImage = records.filter(record =>
+      typeof record?.id === 'string' && typeof record.thumb === 'string' &&
+      record.thumb.startsWith('data:image/'));
+    const recordIdsWithAssets = new Set(assets.map(asset => asset?.record_id)
+      .filter(id => typeof id === 'string'));
+    const legacyImagesWithoutAsset = recordsWithLegacyImage.filter(record =>
+      !recordIdsWithAssets.has(record.id)).length;
+    const recordsWithMultipleAssets = [...linkedRecordCounts.values()]
+      .filter(count => count > 1).length;
+
+    const ok = danglingAssets === 0 && duplicateMediaIds.size === 0 &&
+      invalidMetadata === 0 && checksumFailures === 0 &&
+      byteSizeFailures === 0 && mimeFailures === 0;
+
+    return {
+      read_only: true,
+      privacy_safe: true,
+      ok,
+      record_count: records.length,
+      asset_count: assets.length,
+      dangling_asset_count: danglingAssets,
+      legacy_images_without_asset_count: legacyImagesWithoutAsset,
+      records_with_multiple_assets_count: recordsWithMultipleAssets,
+      duplicate_media_id_count: duplicateMediaIds.size,
+      invalid_metadata_count: invalidMetadata,
+      checksum_failure_count: checksumFailures,
+      byte_size_failure_count: byteSizeFailures,
+      mime_type_failure_count: mimeFailures
+    };
+  } finally { db.close(); }
+}
