@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('sync engine sends bounded batch and marks accepted changes synced', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const report = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
     const sync = await import('/src/storage/sync-engine.js');
@@ -31,7 +31,7 @@ test('sync engine sends bounded batch and marks accepted changes synced', async 
 });
 
 test('sync engine records server conflict and preserves local entity for manual resolution', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const report = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
     const sync = await import('/src/storage/sync-engine.js');
@@ -55,7 +55,7 @@ test('sync engine records server conflict and preserves local entity for manual 
 });
 
 test('sync engine marks transport failures retryable and rejects malformed acknowledgements', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const report = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
     const sync = await import('/src/storage/sync-engine.js');
@@ -75,7 +75,7 @@ test('sync engine marks transport failures retryable and rejects malformed ackno
 
 
 test('failed changes can be explicitly requeued with the same idempotency key', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const report = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
     const sync = await import('/src/storage/sync-engine.js');
