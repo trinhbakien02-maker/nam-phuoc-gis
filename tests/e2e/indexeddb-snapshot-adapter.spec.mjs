@@ -13,12 +13,12 @@ test('IndexedDB snapshot adapter round-trips records, households, folders and em
     });
     const input = {
       records: [{
-        id: 'd19-record-01', householdId: 'd19-house-01',
+        id: 'z-record-99', householdId: 'd19-house-01',
         exif: { lat: 15.8, lon: 108.2 }, device: { lat: 15.81, lon: 108.21 },
         coordinateReviewHistory: [{ action: 'KEEP_EXIF' }],
         thumb: 'data:image/jpeg;base64,c3ludGhldGlj',
         surveyData: { flood_depth_cm: 35 }
-      }],
+      }, { id: 'a-record-01', notes: 'second synthetic record' }],
       households: [{
         household_id: 'd19-house-01', risk_review: { review_status: 'reviewed' },
         priority_assessment: { status: 'draft', scores: { C1: 10 } }
@@ -30,10 +30,10 @@ test('IndexedDB snapshot adapter round-trips records, households, folders and em
     return { write, read };
   });
   expect(result.write.status).toBe('saved_verified');
-  expect(result.write.counts).toEqual({ records: 1, households: 1, folders: 2 });
-  expect(result.read.records[0].thumb).toBe('data:image/jpeg;base64,c3ludGhldGlj');
-  expect(result.read.records[0].exif.lat).toBe(15.8);
-  expect(result.read.records[0].surveyData.flood_depth_cm).toBe(35);
+  expect(result.write.counts).toEqual({ records: 2, households: 1, folders: 2 });
+  expect(result.read.records.find(row => row.id === 'z-record-99').thumb).toBe('data:image/jpeg;base64,c3ludGhldGlj');
+  expect(result.read.records.find(row => row.id === 'z-record-99').exif.lat).toBe(15.8);
+  expect(result.read.records.find(row => row.id === 'z-record-99').surveyData.flood_depth_cm).toBe(35);
   expect(result.read.households[0].risk_review.review_status).toBe('reviewed');
   expect(result.read.households[0].priority_assessment.scores.C1).toBe(10);
   expect(result.read.folders).toEqual(['Khảo sát chung', 'Khảo sát thiết kế']);
