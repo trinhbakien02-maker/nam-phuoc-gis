@@ -1,34 +1,41 @@
 # D1.42 — Legacy Data Backup Verification
 
-## Objective
-Provide a read-only verification report for the primary app's existing JSON export format against the current legacy localStorage snapshot.
+## Mục tiêu
+Bổ sung audit chỉ đọc để so sánh snapshot localStorage hiện tại của ứng dụng chính với file JSON backup do người vận hành cung cấp.
 
-## Source contract
-The primary app export envelope is:
-- `project: NAM PHUOC 2027`
-- `schema: PHOTO-TO-GIS-1.5` (the verifier also accepts the existing supported 1.4 envelope)
-- `folders`, `households`, and `records` arrays
+## Phạm vi dữ liệu
+Nguồn chính có ba nhóm localStorage: `records`, `households`, `folders`. Ảnh trong bản ghi legacy là JPEG thumbnail Data URL; không được nhầm chúng với Blob trong IndexedDB `media_assets`.
 
-The source snapshot is read only through `createLegacyLocalStorageAdapter(...).readSnapshot()`. No `writeSnapshot()`, IndexedDB migration, restore, or data mutation is called.
+## Luồng kiểm tra
+1. Đọc đúng một lần qua `createLegacyLocalStorageAdapter(...).readSnapshot()`.
+2. Kiểm tra project/schema và cấu trúc envelope backup.
+3. Gọi `verifyLegacyBackupEnvelope()` để xác minh manifest SHA-256 export-time (snapshot và thumbnail).
+4. So sánh snapshot localStorage hiện tại với snapshot trong backup.
+5. Trả về trạng thái và aggregate counts; không trả về ID, tọa độ, ghi chú, Data URL, bytes ảnh hoặc payload.
 
-## Verification
-The verifier:
-1. Validates project/schema and the three expected arrays.
-2. Compares the full source and backup snapshots.
-3. Computes SHA-256 manifests for both snapshots at verification time.
-4. Computes SHA-256 for legacy JPEG thumbnail Data URLs and compares image count, MIME, byte size and digest.
-5. Reports aggregate counts for records, households, folders, EXIF GPS presence, device GPS presence, selected GPS presence, thumbnails, household links and coordinate review history.
-6. Redacts entity IDs, coordinates, notes, raw Data URLs, image bytes and manifest entries from the returned report.
+## Trạng thái
+- `verified`: manifest export-time hợp lệ, snapshot hiện tại khớp backup, media SHA-256 hợp lệ.
+- `source_backup_mismatch`: snapshot hiện tại khác nội dung backup.
+- `backup_integrity_failed`: nội dung snapshot hoặc thumbnail trong backup không còn khớp manifest export-time.
+- `manifest_missing`: backup cũ không có manifest export-time; không được tuyên bố đã xác minh.
+- `backup_invalid`: sai project/schema hoặc thiếu các mảng dữ liệu bắt buộc.
+- `backup_not_verified`: snapshot khớp nhưng manifest không đủ điều kiện xác minh.
 
-## Important integrity limitation
-The current export envelope does not include a signed or export-time SHA-256 manifest. The verifier computes digests for both supplied inputs during the current verification session. A match demonstrates equality at that time; it does not prove when the backup was created or whether it was modified before this check. Future export-time authenticity requires a separately designed manifest/signature workflow.
+## Ranh giới an toàn
+- Chỉ gọi `readSnapshot()`; không gọi `writeSnapshot()`.
+- Không migration, không restore, không ghi IndexedDB, không xóa/sửa/ghi đè dữ liệu.
+- Kiểm thử chỉ dùng fixture synthetic.
+- Manifest SHA-256 nằm trong cùng file backup giúp phát hiện thay đổi kể từ lúc tạo manifest, nhưng không phải chữ ký số. Nếu có thể sửa cả dữ liệu và manifest, cần chữ ký số hoặc lưu digest độc lập để xác thực nguồn gốc.
+- Báo cáo không chứng minh backup đã được lưu ở nơi độc lập, hoặc là bản mới nhất.
 
-## Media boundary
-The primary app stores JPEG thumbnail Data URLs inside legacy localStorage records. This sprint verifies those Data URLs only. It does not treat them as IndexedDB `media_assets` Blob objects and does not verify the separate IndexedDB media backup envelope.
+## Kiểm thử
+Playwright:
+1. Snapshot synthetic khớp backup và manifest; không có thao tác ghi.
+2. Phát hiện snapshot hiện tại khác backup.
+3. Backup cũ không có manifest không được đánh dấu VERIFIED.
 
-## Safety boundaries
-- Read-only legacy source access.
-- No write, deletion, overwrite, migration, restore, or automatic repair.
-- Synthetic data only in automated tests; no real household records or photographs are uploaded.
-- No backend, server, cloud, billing, production deployment, or `main` branch change.
-- This is a verification prototype, not proof of an independently stored backup. Operators must still preserve an external copy of the export.
+## Chưa thực hiện
+- Chưa đọc localStorage thật trên thiết bị khảo sát.
+- Chưa kiểm tra backup thật của hộ dân.
+- Chưa có chữ ký số hoặc kho backup độc lập.
+- Chưa thực hiện field acceptance iOS Safari/Android Chrome.
