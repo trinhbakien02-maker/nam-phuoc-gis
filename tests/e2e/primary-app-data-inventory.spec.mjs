@@ -22,11 +22,10 @@ test('D1.41 documents the primary app storage boundary without reading browser d
   expect(app).toContain("localStorage.setItem(KEY+'_folders',JSON.stringify(folders))");
   expect(app).toContain("pending.push({name:f.name,exif:g,thumb:t})");
   expect(app).toContain("thumb:p.thumb");
-  // Match the actual current JSON export envelope, including its project/schema labels.
+  // The current exporter creates a manifest envelope; legacy export remains a fallback.
   expect(app).toContain("createLegacyBackupEnvelope({folders,households,records})");
   expect(app).toContain("manifestCreated=true");
   expect(app).toContain("Đã xuất backup định dạng tương thích cũ");
-  // Import remains backward-compatible: it reads records/households and ignores optional manifest metadata.
   expect(app).toContain("const x=JSON.parse(await e.target.files[0].text()),arr=x.records||x");
   expect(adapter).toContain("records: 'np27_gis_v12'");
   expect(adapter).toContain("households: 'np27_gis_v12_households'");
