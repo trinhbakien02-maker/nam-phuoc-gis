@@ -271,3 +271,65 @@ test('storage diagnostics flags high and critical quota estimates without writin
   expect(result.critical).toEqual({ warning: 'critical', ready: false });
   expect(result.high.warning).toBe('high');
 });
+
+
+test('capacity guard refuses an image before writing when projected quota is insufficient', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'storage');
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { estimate: async () => ({ usage: 950, quota: 1000 }) }
+    });
+    const guard = await import('/src/storage/storage-capacity-guard.js');
+    const media = await import('/src/storage/media-assets.js');
+    const report = await guard.inspectProjectedStorage({ additionalBytes: 40, reserveBytes: 20 });
+    let error = null;
+    try {
+      await media.storeMediaAsset({
+        record_id: 'quota-blocked-record',
+        media_id: 'quota-blocked-media',
+        blob: new Blob([new Uint8Array(40)], { type: 'image/jpeg' })
+      });
+    } catch (caught) {
+      error = { name: caught.name, code: caught.code, details: caught.details };
+    }
+    const assets = await media.getMediaStorageSummary();
+    if (original) Object.defineProperty(navigator, 'storage', original);
+    else delete navigator.storage;
+    return { report, error, assets };
+  });
+  expect(result.report.allowed).toBe(false);
+  expect(result.report.warning).toBe('critical');
+  expect(result.error.code).toBe('STORAGE_CAPACITY_INSUFFICIENT');
+  expect(result.assets.count).toBe(0);
+});
+
+test('capacity guard treats estimates as advisory when Storage Estimate API is unavailable', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'storage');
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: undefined });
+    const guard = await import('/src/storage/storage-capacity-guard.js');
+    const report = await guard.inspectProjectedStorage({ additionalBytes: 1024 });
+    if (original) Object.defineProperty(navigator, 'storage', original);
+    else delete navigator.storage;
+    return report;
+  });
+  expect(result.supported).toBe(false);
+  expect(result.allowed).toBe(true);
+  expect(result.estimated).toBe(false);
+  expect(result.warning).toBe('unknown');
+});
+
+test('quota error classifier distinguishes browser quota exhaustion', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const guard = await import('/src/storage/storage-capacity-guard.js');
+    return {
+      quota: guard.isQuotaExceededError(new DOMException('Storage full', 'QuotaExceededError')),
+      ordinary: guard.isQuotaExceededError(new Error('Network unavailable'))
+    };
+  });
+  expect(result).toEqual({ quota: true, ordinary: false });
+});
