@@ -8,7 +8,7 @@
 3. Build the portable backup envelope and SHA-256 snapshot/media manifests using the existing storage functions.
 4. Clear only the synthetic test database stores, including the restore marker.
 5. Restore through `restoreBackupToEmptyDatabase`, which requires a valid project/schema, matching snapshot and media manifests, and an empty target.
-6. Read through the IndexedDB adapter and verify GPS, thumbnail, survey fields, risk review, priority assessment and folders.
+6. Read through the IndexedDB adapter and verify GPS, thumbnail, survey fields, risk review, priority assessment and folders.\n7. Reject tampered snapshot data, missing media manifest, changed image bytes and a non-empty restore target; verify the target remains untouched in each rejection case.
 
 ## Safety boundary
 - Synthetic test values only.
