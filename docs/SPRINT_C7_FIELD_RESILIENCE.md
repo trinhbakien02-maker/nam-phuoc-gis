@@ -64,3 +64,17 @@ The CI pipeline must pass both `node-tests` and `postgres-schema` for the featur
 - The browser controls actual quota and eviction policy. An estimate is advisory and may change; writes must still handle QuotaExceededError at the operation boundary. A real-device quota exhaustion test remains required before field deployment.
 - Large media ingestion currently computes SHA-256 over the full Blob in memory. Very large photos or video files may require chunked processing and explicit size limits in a future capture workflow.
 - No automatic deletion, compression, downscaling, or fallback to lower-quality media is introduced by this sprint. Original survey evidence must not be silently altered.
+
+
+### C.11 — Storage capacity guard
+
+- Added an advisory pre-write estimate for Blob media ingestion. The estimate includes the incoming Blob and a configurable reserve (default 5 MiB); projected usage that would cross the reserve is rejected before hashing or writing.
+- When Storage Estimate API is unavailable or returns unusable values, the guard does not falsely claim the write is safe or unsafe; it reports `estimated: false` and allows the attempt to proceed.
+- IndexedDB can still reject a write after a favorable estimate. Actual `QuotaExceededError` is classified separately and surfaced as `StorageCapacityError`; the source image is not deleted, compressed, or silently replaced.
+- E2E tests cover insufficient estimated quota, API-unavailable behavior, and quota-error classification. Synthetic image bytes only.
+
+#### Capacity guard limits
+
+- `navigator.storage.estimate()` is advisory and may include other origin data; it is not a reservation and cannot guarantee a later write.
+- The current guard is applied to the Blob media ingestion entry point. Other write paths must still handle storage failures independently until they are routed through a shared repository boundary.
+- No automatic storage eviction, persistence permission prompt, image downscaling, or cleanup is performed. Operators must back up and deliberately free space before retrying.
