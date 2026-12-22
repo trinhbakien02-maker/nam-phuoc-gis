@@ -1,4 +1,4 @@
-import { getSnapshot, openDatabase } from './indexeddb-store.js';
+import { compareSnapshots, getSnapshot, openDatabase } from './indexeddb-store.js';
 
 function validateSnapshot(snapshot) {
   if (!snapshot || !Array.isArray(snapshot.records) ||
@@ -67,10 +67,10 @@ export function createIndexedDbSnapshotAdapter() {
         db.close();
       }
       const actual = await getSnapshot();
-      const same = JSON.stringify(actual.records) === JSON.stringify(snapshot.records) &&
-        JSON.stringify(actual.households) === JSON.stringify(snapshot.households) &&
-        JSON.stringify(actual.folders) === JSON.stringify(snapshot.folders);
-      if (!same) {
+      // IndexedDB getAll() is ordered by primary key, not by the caller's array order.
+      // Compare canonical entity identities and content, not incidental array ordering.
+      const verification = compareSnapshots(snapshot, actual);
+      if (!verification.ok) {
         return { status: 'verification_failed', counts: {
           records: actual.records.length, households: actual.households.length, folders: actual.folders.length
         }};
