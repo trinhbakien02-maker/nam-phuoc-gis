@@ -310,3 +310,81 @@ export async function createOperatorRecoveryReport(options = {}) {
     operator_notice: 'Báo cáo chỉ chẩn đoán. Không tự sửa, xóa, di chuyển, đồng bộ hoặc khôi phục dữ liệu.'
   };
 }
+
+
+/** Return a stable, privacy-safe JSON string for operator export. */
+export function serializeOperatorRecoveryReport(report) {
+  if (!report || report.report_type !== 'NAM_PHUOC_GIS_OPERATOR_RECOVERY' ||
+      report.read_only !== true || !Array.isArray(report.issues) ||
+      !report.inventory || !Array.isArray(report.recommendations)) {
+    throw new TypeError('Báo cáo chẩn đoán không đúng định dạng.');
+  }
+  const safe = {
+    report_type: report.report_type,
+    report_version: report.report_version,
+    generated_at: report.generated_at,
+    read_only: true,
+    status: report.status,
+    issue_count: report.issue_count,
+    issues: report.issues.map(({ code, severity }) => ({ code, severity })),
+    inventory: {
+      legacy_records: report.inventory.legacy_records,
+      legacy_households: report.inventory.legacy_households,
+      legacy_folders: report.inventory.legacy_folders,
+      records_with_thumbnail: report.inventory.records_with_thumbnail,
+      legacy_estimated_bytes: report.inventory.legacy_estimated_bytes,
+      indexeddb_openable: report.inventory.indexeddb_openable,
+      indexeddb_counts: report.inventory.indexeddb_counts,
+      quota_warning: report.inventory.quota_warning,
+      quota_usage_percent: report.inventory.quota_usage_percent
+    },
+    recommendations: report.recommendations.slice(),
+    privacy: {
+      contains_record_ids: false,
+      contains_household_ids: false,
+      contains_names_or_notes: false,
+      contains_coordinates: false,
+      contains_image_payloads: false,
+      contains_raw_error_messages: false
+    },
+    operator_notice: report.operator_notice
+  };
+  return JSON.stringify(safe, null, 2) + '\n';
+}
+
+/** Produce a concise Vietnamese text summary without entity-level data. */
+export function formatOperatorRecoverySummary(report) {
+  if (!report || report.report_type !== 'NAM_PHUOC_GIS_OPERATOR_RECOVERY') {
+    throw new TypeError('Báo cáo chẩn đoán không đúng định dạng.');
+  }
+  const statusLabels = {
+    blocked: 'BỊ CHẶN — cần xử lý trước khi tiếp tục',
+    review_required: 'CẦN RÀ SOÁT — chưa xác nhận sẵn sàng',
+    ready_for_operator_review: 'KHÔNG CÓ LỖI CHẶN — chờ người vận hành đánh giá'
+  };
+  const i = report.inventory || {};
+  const lines = [
+    'NAM PHƯỚC 2027 GIS — BÁO CÁO CHẨN ĐOÁN VẬN HÀNH',
+    'Thời điểm: ' + report.generated_at,
+    'Trạng thái: ' + (statusLabels[report.status] || 'KHÔNG XÁC ĐỊNH'),
+    'Số vấn đề: ' + report.issue_count,
+    '',
+    'TỔNG QUAN DỮ LIỆU',
+    'Bản ghi khảo sát: ' + i.legacy_records,
+    'Hồ sơ hộ dân: ' + i.legacy_households,
+    'Thư mục: ' + i.legacy_folders,
+    'Bản ghi có thumbnail: ' + i.records_with_thumbnail,
+    'Dung lượng LocalStorage ước tính (byte): ' + i.legacy_estimated_bytes,
+    'IndexedDB truy cập được: ' + (i.indexeddb_openable ? 'Có' : 'Không'),
+    'Quota: ' + i.quota_warning,
+    'Mức sử dụng quota (%): ' + (i.quota_usage_percent ?? 'Không rõ'),
+    '',
+    'MÃ VẤN ĐỀ'
+  ];
+  for (const issue of report.issues || []) lines.push('- ' + issue.code + ' [' + issue.severity + ']');
+  lines.push('', 'KHUYẾN NGHỊ');
+  for (const recommendation of report.recommendations || []) lines.push('- ' + recommendation);
+  lines.push('', report.operator_notice || 'Báo cáo chỉ chẩn đoán; không thay đổi dữ liệu.');
+  lines.push('Quyền riêng tư: không bao gồm ID, tên, ghi chú, tọa độ hoặc nội dung ảnh.');
+  return lines.join('\n') + '\n';
+}
