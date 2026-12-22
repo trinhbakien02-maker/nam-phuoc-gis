@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test('D1.36 recovers pending local changes after abrupt tab closure without exposing household data', async ({ page, context }) => {
-  await page.goto('/');
+  // This storage recovery test does not depend on remote CDN assets reaching the load event.
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const saved = await page.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
     return repo.saveLocalEntity({
@@ -21,7 +22,7 @@ test('D1.36 recovers pending local changes after abrupt tab closure without expo
   await page.close();
 
   const reopened = await context.newPage();
-  await reopened.goto('/');
+  await reopened.goto('/', { waitUntil: 'domcontentloaded' });
   const recovered = await reopened.evaluate(async () => {
     const repo = await import('/src/storage/local-first-repository.js');
     const status = await import('/src/storage/offline-recovery-status.js');
@@ -49,7 +50,7 @@ test('D1.36 recovers pending local changes after abrupt tab closure without expo
 });
 
 test('D1.36 distinguishes pending, failed and conflict work in aggregate recovery status', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async () => {
     const outbox = await import('/src/storage/offline-outbox.js');
     const status = await import('/src/storage/offline-recovery-status.js');
