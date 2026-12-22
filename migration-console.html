@@ -160,7 +160,7 @@ main{max-width:980px;margin:0 auto;padding:32px 20px 60px}.eyebrow{font-size:12p
 <footer>Migration Console · Sprint B.4 · Bản thử nghiệm trên nhánh phát triển. Không dùng làm công cụ chuyển đổi production cho đến khi quy trình phục hồi và kiểm thử thiết bị hoàn tất.</footer>
 </main>
 <script type="module">
-import { createMigrationPreview, createBackupEnvelope } from './src/storage/migration-preview.js';
+import { createMigrationPreview, createBackupEnvelope, readLegacySnapshot } from './src/storage/migration-preview.js';
 import { getSnapshot, migrateAndVerifySnapshot, compareSnapshots, createMigrationAcceptanceReport, createMediaIntegrityReport, createSnapshotIntegrityManifest, compareSnapshotIntegrityManifests, compareMediaManifests, restoreBackupToEmptyDatabase } from './src/storage/indexeddb-store.js';
 import { inspectStorageReadiness, inspectPortableBackup } from './src/storage/storage-diagnostics.js';
 import { inspectFieldDeviceReadiness, requestCameraReadinessTest, requestLocationReadinessTest, estimateFieldStorage } from './src/field/device-readiness.js';
@@ -289,7 +289,7 @@ $('migrate').addEventListener('click', async () => {
       return;
     }
     $('migration-result').textContent = 'Đang sao chép và đối chiếu. Không đóng tab…';
-    const result = await migrateAndVerifySnapshot(freshPreview.snapshot, verifiedBackup);
+    const result = await migrateAndVerifySnapshot(freshPreview.snapshot, verifiedBackup, {\n      validateSource: () => {\n        try { return compareSnapshots(freshPreview.snapshot, readLegacySnapshot().snapshot).ok; }\n        catch { return false; }\n      }\n    });
     $('migration-result').textContent = result.status === 'verified'
       ? 'ĐÃ ĐỐI CHIẾU: Dữ liệu và SHA-256 ảnh khớp với backup và nguồn. localStorage chưa bị thay đổi.'
       : 'KẾT QUẢ: ' + result.status + '. ' + (result.migration?.reason || result.recovery || 'Cần rà soát thủ công.');
