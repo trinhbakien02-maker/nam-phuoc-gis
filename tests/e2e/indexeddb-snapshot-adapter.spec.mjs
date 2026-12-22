@@ -55,3 +55,55 @@ test('IndexedDB snapshot adapter rejects invalid snapshots before changing exist
   expect(result.rejected).toBe(true);
   expect(result.after.records.map(row => row.id)).toEqual(['keep-record']);
 });
+
+
+test('IndexedDB snapshot write rolls back atomically when the browser reports quota exhaustion', async ({ page }) => {
+  await page.goto('/migration-console.html', { waitUntil: 'domcontentloaded' });
+  const result = await page.evaluate(async () => {
+    const { createIndexedDbSnapshotAdapter } = await import('/src/storage/indexeddb-snapshot-adapter.js');
+    const adapter = createIndexedDbSnapshotAdapter();
+    const baseline = {
+      records: [{ id: 'quota-baseline-record', notes: 'preserve baseline' }],
+      households: [{ household_id: 'quota-baseline-house' }],
+      folders: ['Baseline folder']
+    };
+    await adapter.writeSnapshot(baseline);
+
+    const originalAdd = IDBObjectStore.prototype.add;
+    let injected = false;
+    IDBObjectStore.prototype.add = function(value, ...args) {
+      if (!injected && value && value.id === 'quota-fail-record') {
+        injected = true;
+        throw new DOMException('Synthetic quota exhaustion', 'QuotaExceededError');
+      }
+      return originalAdd.call(this, value, ...args);
+    };
+
+    let rejected = false;
+    let errorName = '';
+    try {
+      await adapter.writeSnapshot({
+        records: [
+          { id: 'quota-queued-record' },
+          { id: 'quota-fail-record' }
+        ],
+        households: [{ household_id: 'quota-new-house' }],
+        folders: ['New folder']
+      });
+    } catch (error) {
+      rejected = true;
+      errorName = error.name;
+    } finally {
+      IDBObjectStore.prototype.add = originalAdd;
+    }
+
+    return { rejected, errorName, injected, after: await adapter.readSnapshot() };
+  });
+
+  expect(result.injected).toBe(true);
+  expect(result.rejected).toBe(true);
+  expect(result.errorName).toBe('QuotaExceededError');
+  expect(result.after.records).toEqual([{ id: 'quota-baseline-record', notes: 'preserve baseline' }]);
+  expect(result.after.households).toEqual([{ household_id: 'quota-baseline-house' }]);
+  expect(result.after.folders).toEqual(['Baseline folder']);
+});
