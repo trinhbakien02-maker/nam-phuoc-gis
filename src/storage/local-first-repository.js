@@ -17,8 +17,8 @@ function validEntity(type, entity) {
   if (!entity || typeof entity !== 'object' || Array.isArray(entity)) throw new TypeError('Entity must be an object.');
   const id = type === 'record' ? entity.id : entity.household_id;
   if (typeof id !== 'string' || !id.trim()) throw new TypeError('Entity identifier is required.');
-  if (type === 'household' && entity.project_id && entity.project_id !== 'NAM PHUOC 2027') {
-    throw new TypeError('Household belongs to another project.');
+  if (entity.project_id && entity.project_id !== 'NAM PHUOC 2027') {
+    throw new TypeError('Entity belongs to another project.');
   }
   return id;
 }
@@ -55,6 +55,16 @@ export async function saveLocalEntity({ entity_type, entity, operation = 'update
       request(meta.get(revisionKey))
     ]);
     const currentRevision = revisionMeta?.revision || 0;
+    if (operation === 'create' && existing) {
+      tx.abort();
+      await completion.catch(() => {});
+      return { status: 'already_exists', entity_id: entityId, current_revision: currentRevision };
+    }
+    if (operation !== 'create' && !existing) {
+      tx.abort();
+      await completion.catch(() => {});
+      return { status: 'not_found', entity_id: entityId, current_revision: currentRevision };
+    }
     if (expected_revision !== null && expected_revision !== currentRevision) {
       tx.abort();
       await completion.catch(() => {});
